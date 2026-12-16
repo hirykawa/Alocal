@@ -29,6 +29,10 @@ final class Delegate:NSObject,NSApplicationDelegate {
     @Published var lines=[Line]()
     @Published var folder:URL?
     @Published var busy=false
+    @Published var stage="入力を処理中"
+    @Published var limitMessage:String?
+    @Published var answerLength=0
+    var started=Date()
     @Published var progress=0.0
     @Published var settings=Preferences.load()
     @Published var showSettings=false
@@ -117,7 +121,11 @@ final class Delegate:NSObject,NSApplicationDelegate {
             guard let event=try? JSONDecoder().decode([String:String].self,from:raw),let text=event["text"] else {continue}
             switch event["type"] {
             case "ready":phase="ready";status="ローカル"
+            case "stage":stage=text
+            case "limit":limitMessage=text
+            case "notice":lines.append(Line(who:"Alocal",message:text))
             case "text":
+                answerLength+=text.count
                 if lines.last?.who != "Pi" { lines.append(Line(who:"Pi",message:"")) }
                 lines[lines.count-1].message+=text
             case "discovery":
@@ -142,11 +150,20 @@ final class Delegate:NSObject,NSApplicationDelegate {
     func ask(){
         let text=draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !busy,!text.isEmpty,phase=="ready" else{return}
-        draft="";busy=true;status="生成中"
+        draft="";begin()
         lines.append(Line(who:"あなた",message:text))
         send(["action":"prompt","text":text,"settings":settings.dictionary,"folder":folder?.path ?? ""])
     }
-    func reset(){send(["action":"reset"]);lines=[];draft=""}
+    func begin(){
+        limitMessage=nil;answerLength=0;started=Date();stage="入力を処理中"
+        busy=true;status="生成中"
+    }
+    func resumeAnswer(){
+        guard !busy,limitMessage != nil,phase=="ready" else{return}
+        begin()
+        send(["action":"continue","settings":settings.dictionary,"folder":folder?.path ?? ""])
+    }
+    func reset(){send(["action":"reset"]);lines=[];draft="";limitMessage=nil}
     func choose(){
         let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.canChooseFiles=false
         panel.prompt="このフォルダで開始"
@@ -239,6 +256,24 @@ struct Content:View {
                         }.padding(24)
                     }.onChange(of:s.lines.last?.message){_,_ in proxy.scrollTo("end",anchor:.bottom)}
                 }
+            }
+            if s.busy {
+                HStack(spacing:10) {
+                    Image(systemName:"waveform").foregroundStyle(accent)
+                    Text(verbatim:s.stage).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    if s.answerLength>0 {Text("\(s.answerLength)文字")}
+                    TimelineView(.periodic(from:s.started,by:1)) { context in
+                        Text("\(max(0,Int(context.date.timeIntervalSince(s.started))))秒")
+                    }
+                }.font(.callout.monospacedDigit()).padding(.horizontal,24).padding(.top,8)
+            } else if let message=s.limitMessage {
+                HStack{
+                    Text(message).font(.callout)
+                    Spacer()
+                    Button("続きを生成"){s.resumeAnswer()}.buttonStyle(.borderedProminent)
+                        .help("ツールを再実行せず、直前の回答を続けます")
+                }.padding(.horizontal,22).padding(.top,10)
             }
             VStack(alignment:.leading,spacing:10){
                 TextField("メッセージを入力",text:$s.draft,axis:.vertical).lineLimit(2...8).textFieldStyle(.plain).font(.system(size:15)).focused($typing)

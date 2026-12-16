@@ -10,7 +10,7 @@ try:
    m=json.loads(line)
    if m['type']=='done':break
    if m['type']!='text':print(m)
-   out+=m['text']
+   if m['type']=='text':out+=m['text']
   print(out)
   assert out.strip()
 finally:

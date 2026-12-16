@@ -37,6 +37,7 @@ struct Connection: Codable, Identifiable, Equatable {
 }
 struct Preferences:Codable,Equatable {
     var prompt=""
+    var outputLimit:Int?
     var clock=true
     var terminal=false
     var connections=[Connection]()
@@ -87,6 +88,17 @@ struct PreferencesView:View {
                     Spacer()
                     Text("\(value.prompt.count) / 3000").foregroundStyle(value.prompt.count>3000 ? Color.red:Color.secondary)
                 }
+                HStack {
+                    Text("1回の出力上限")
+                    Spacer()
+                    Picker("出力上限",selection:Binding(get:{value.outputLimit ?? 8192},set:{value.outputLimit=$0})) {
+                        Text("4,096").tag(4096)
+                        Text("8,192（標準）").tag(8192)
+                        Text("16,384").tag(16384)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:300)
+                    Text("トークン")
+                }
+                Text("推論は最大1,024トークン。長い回答で上限に達したら、続きを生成できます。").font(.caption).foregroundStyle(.secondary)
             } else {
                 Toggle(isOn:$value.clock) {
                     Label("現在日時",systemImage:"clock").font(.headline)
@@ -137,7 +149,7 @@ struct PreferencesView:View {
                         value.save()
                         s.settings=value
                         s.send(["action":"reset"])
-                        s.lines=[]
+                        s.lines=[];s.limitMessage=nil
                     }
                     dismiss()
                 }.buttonStyle(.borderedProminent).disabled(value.prompt.count>3000)
