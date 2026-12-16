@@ -15,6 +15,7 @@ extension Session {
         guard !busy,target.id != threadID else{return}
         recent.removeAll{$0.id==target.id}
         if !lines.isEmpty || !draft.isEmpty {recent.insert(current,at:0)}
+        panel="";mode="";browser=Browser();artifact="";activeMode=""
         threadID=target.id;lines=target.lines;draft=target.draft
         folder=target.folder;limitMessage=target.limit
     }
@@ -72,7 +73,9 @@ struct Workspace:View {
 struct ConversationLine:View {
     let line:Line
     let accent:Color
+    let s:Session
     @ViewState private var expanded=false
+    @ViewState private var showSources=false
     var body:some View{
         if line.who=="操作" {
             DisclosureGroup(isExpanded:$expanded) {
@@ -98,10 +101,24 @@ struct ConversationLine:View {
                     Image(systemName:line.who=="Pi" ? "sparkle":"info.circle")
                     Text(line.who).fontWeight(.semibold)
                     Spacer()
+                    if line.who=="Pi" {
+                        Button{s.preview(line.message)}label:{Label("プレビュー",systemImage:"rectangle.split.2x1")}.buttonStyle(.plain).disabled(s.busy)
+                    }
                     Button{copy()}label:{Image(systemName:"doc.on.doc")}.buttonStyle(.plain).foregroundStyle(.secondary).help("全文をコピー")
                 }.font(.callout).foregroundStyle(line.who=="Pi" ? accent:Color.secondary)
                 if line.who=="Pi" {
                     MarkdownAnswer(source:line.message).equatable()
+                    if !line.references.isEmpty {
+                        DisclosureGroup("出典（"+String(line.references.count)+"件）",isExpanded:$showSources){
+                            VStack(alignment:.leading,spacing:8){
+                                ForEach(line.references.indices,id:\.self){i in
+                                    let ref=line.references[i]
+                                    Button{s.browse(ref.url)}label:{Text(verbatim:"[\(i+1)] "+ref.title).lineLimit(2)}
+                                        .buttonStyle(.link).help(ref.url)
+                                }
+                            }.frame(maxWidth:.infinity,alignment:.leading).padding(.top,6)
+                        }.padding(.top,10).font(.callout)
+                    }
                 } else {
                     Text(verbatim:line.message).textSelection(.enabled).padding(.top,6)
                 }

@@ -19,6 +19,7 @@ struct Line:Identifiable {
     let who:String
     var message:String
     var actions=[String]()
+    var references=[WebSource]()
 }
 final class Delegate:NSObject,NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
@@ -33,6 +34,13 @@ final class Delegate:NSObject,NSApplicationDelegate {
     @Published var stage="入力を処理中"
     @Published var limitMessage:String?
     @Published var sidebar=true
+    @Published var mode=""
+    @Published var panel=""
+    @Published var browser=Browser()
+    @Published var artifact=""
+    @Published var format="md"
+    var sources=[WebSource]()
+    var activeMode=""
     @Published var recent=[ThreadState]()
     @Published var threadID=UUID()
     var settingsTab=0
@@ -128,6 +136,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
             case "stage":stage=text
             case "limit":limitMessage=text
             case "notice":lines.append(Line(who:"Alocal",message:text))
+            case "sources":sources=(try? JSONDecoder().decode([WebSource].self,from:Data(text.utf8))) ?? []
             case "text":
                 if lines.last?.who != "Pi" { lines.append(Line(who:"Pi",message:"")) }
                 lines[lines.count-1].message+=text
@@ -144,7 +153,13 @@ final class Delegate:NSObject,NSApplicationDelegate {
                 lines[lines.count-1].actions.append(text)
             case "error":lines.append(Line(who:"エラー",message:text+"\n会話の文脈をリセットしました。"))
             case "fatal":failure(text)
-            case "done":busy=false;status="ローカル"
+            case "done":
+                busy=false;status="ローカル"
+                if lines.last?.who=="Pi" {
+                    if !sources.isEmpty {lines[lines.count-1].references=sources}
+                    if activeMode=="artifact" && limitMessage==nil {preview(lines.last!.message);mode=""}
+                }
+                sources=[]
             default:break
             }
         }
@@ -157,9 +172,15 @@ final class Delegate:NSObject,NSApplicationDelegate {
     func ask(){
         let text=draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !busy,!text.isEmpty,phase=="ready" else{return}
-        draft="";begin()
+        if panel=="browser" {browserRequest(text);return}
+        if mode=="" && text.contains("https://") && text.contains("開いて") {browserRequest(text);return}
+        submit(text,mode:mode)
+    }
+    func submit(_ text:String,mode:String,page:String=""){
+        guard !busy,phase=="ready" else{return}
+        activeMode=mode;draft="";begin()
         lines.append(Line(who:"あなた",message:text))
-        send(["action":"prompt","text":text,"settings":settings.dictionary,"folder":folder?.path ?? ""])
+        send(["action":"prompt","text":text,"mode":mode,"page":page,"settings":settings.dictionary,"folder":folder?.path ?? ""])
     }
     func begin(){
         limitMessage=nil;stage="入力を処理中"
@@ -189,9 +210,9 @@ struct Content:View {
             VStack(spacing:0){
             HStack(spacing:10){
                 if s.phase=="ready" {
-                    Button{s.sidebar.toggle()}label:{Image(systemName:"sidebar.left")}.help("サイドバー")
+                    Button{if !s.sidebar{s.panel=""};s.sidebar.toggle()}label:{Image(systemName:"sidebar.left")}.help("サイドバー")
                 }
-                if !s.sidebar || s.phase != "ready" {Text("Alocal").font(.title3.bold())}
+                if (!s.sidebar && s.panel.isEmpty) || s.phase != "ready" {Text("Alocal").font(.title3.bold())}
                 Text("LFM3-1.7B").foregroundStyle(.secondary)
                 Spacer()
                 if s.phase=="ready",let pi=s.process {
@@ -208,8 +229,15 @@ struct Content:View {
             }.buttonStyle(.plain).padding(18)
             Divider()
             if s.phase=="ready"{chat}else{setup}
+            }.frame(minWidth:490)
+            if !s.panel.isEmpty {
+                Divider()
+                Group {
+                    if s.panel=="browser" {BrowserPanel(s:s,browser:s.browser)}
+                    else {ArtifactPanel(s:s)}
+                }.frame(minWidth:355,idealWidth:460,maxWidth:740)
             }
-        }.frame(minWidth:s.sidebar ? 720:540,minHeight:480).tint(accent)
+        }.frame(minWidth:!s.panel.isEmpty ? 880:(s.sidebar ? 720:540),minHeight:480).tint(accent)
         .onAppear{s.start()}.onChange(of:s.phase){_,value in if value=="ready"{typing=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in s.close()}
         .sheet(isPresented:$s.showSettings){PreferencesView(s:s,value:s.settings,tab:s.settingsTab)}
@@ -249,8 +277,8 @@ struct Content:View {
                 Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:70,height:70)
                 Text("何をお手伝いしましょうか？").font(.title2.bold()).padding(.top,12)
                 HStack(spacing:10) {
-                    if s.settings.terminal {
-                        Button{s.draft="今の日時を教えて";s.ask()}label:{Label("今の日時",systemImage:"clock")}
+                    if s.settings.terminal && s.panel.isEmpty && s.mode.isEmpty {
+                        Button{s.submit("今の日時を教えて",mode:"")}label:{Label("今の日時",systemImage:"clock")}
                     }
                     Button{s.choose()}label:{Label("フォルダで作業",systemImage:"folder")}
                     Button{s.settingsPage(1)}label:{Label("ツールを設定",systemImage:"slider.horizontal.3")}
@@ -261,7 +289,7 @@ struct Content:View {
                     ScrollView {
                         LazyVStack(alignment:.leading,spacing:22) {
                             ForEach(s.lines){line in
-                                ConversationLine(line:line,accent:accent)
+                                ConversationLine(line:line,accent:accent,s:s)
                             }
                             Color.clear.frame(height:1).id("end")
                         }.padding(24).frame(maxWidth:820).frame(maxWidth:.infinity)
@@ -284,9 +312,29 @@ struct Content:View {
                 }.padding(.horizontal,22).padding(.top,10)
             }
             VStack(alignment:.leading,spacing:10){
-                TextField("メッセージを入力",text:$s.draft,axis:.vertical).lineLimit(2...8).textFieldStyle(.plain).font(.system(size:15)).focused($typing)
+                if s.mode=="web" {
+                    Text("Web検索オン · 送信する検索語は外部サービスに渡ります").font(.caption).foregroundStyle(.secondary)
+                }else if s.mode=="artifact" {
+                    Text("成果物 · このMacでHTMLを作成します").font(.caption).foregroundStyle(.secondary)
+                }else if let folder=s.folder, s.panel.isEmpty {
+                    Label(folder.lastPathComponent,systemImage:"folder").font(.caption).foregroundStyle(.secondary)
+                }
+                TextField(s.panel=="browser" ? "ページへの質問・移動・スクロール":s.mode=="web" ? "検索語を外部の検索サービスに送信":s.mode=="artifact" ? "作りたい成果物を説明":"メッセージを入力",text:$s.draft,axis:.vertical).lineLimit(2...8).textFieldStyle(.plain).font(.system(size:15)).focused($typing)
                 HStack {
-                    Button{s.choose()}label:{Label(s.folder?.lastPathComponent ?? "フォルダを選択",systemImage:"folder")}.disabled(s.busy).help(s.folder?.path ?? "ファイル操作を使う")
+                    Button{s.choose()}label:{Label(s.folder?.lastPathComponent ?? "フォルダを選択",systemImage:"folder").labelStyle(.iconOnly) }.disabled(s.busy).help(s.folder?.path ?? "ファイル操作を使う")
+                    HStack(spacing:10){
+                        Button{s.panel="";s.mode=s.mode=="web" ? "":"web"}label:{
+                            Label("Web",systemImage:"globe").foregroundStyle(s.mode=="web" ? accent:Color.secondary)
+                                .padding(5).background(s.mode=="web" ? accent.opacity(0.16):.clear,in:Capsule())
+                        }.help("Web検索を切り替えます。オンの間は入力した検索語を外部に送ります。")
+                        Button{s.panel="";s.mode=s.mode=="artifact" ? "":"artifact"}label:{
+                            Label("成果物",systemImage:"doc.richtext").foregroundStyle(s.mode=="artifact" ? accent:Color.secondary)
+                                .padding(5).background(s.mode=="artifact" ? accent.opacity(0.16):.clear,in:Capsule())
+                        }.help("ローカルで HTML を生成")
+                        Button{s.mode="";if s.panel=="browser"{s.panel=""}else{s.show("browser")}}label:{
+                            Label("ブラウザ",systemImage:"safari").foregroundStyle(s.panel=="browser" ? accent:Color.secondary)
+                        }.help("内蔵ブラウザを開く・閉じる")
+                    }.buttonStyle(.plain).disabled(s.busy)
                     if s.folder != nil {Button{s.newChat(keepDraft:true)}label:{Image(systemName:"xmark.circle")}.buttonStyle(.plain).disabled(s.busy).help("フォルダを外して新しい会話を開始")}
                     Spacer()
                     if s.busy {Button("停止"){s.send(["action":"stop"])}}
