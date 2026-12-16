@@ -1,0 +1,245 @@
+import SwiftUI
+import CryptoKit
+import AppKit
+
+let resources = Bundle.main.resourceURL!
+let storage = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Alocal")
+let weights = storage.appendingPathComponent("LFM3-1.7B-QAD-Q4_0.gguf")
+let source = URL(string:"https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/LFM3-1.7B-QAD-Q4_0.gguf")!
+let digest = "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452"
+func verify(_ url: URL) -> Bool {
+    guard let f = try? FileHandle(forReadingFrom:url) else {return false}
+    defer {try? f.close()}
+    var hash = SHA256()
+    while let data = try? f.read(upToCount: 1048576), !data.isEmpty { hash.update(data:data) }
+    return hash.finalize().map {String(format:"%02x",$0)}.joined()==digest
+}
+struct Line:Identifiable {
+    let id=UUID()
+    let who:String
+    var message:String
+}
+final class Delegate:NSObject,NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
+}
+@MainActor final class Session:ObservableObject {
+    @Published var phase="setup"
+    @Published var status="初回設定"
+    @Published var draft=""
+    @Published var lines=[Line]()
+    @Published var folder:URL?
+    @Published var busy=false
+    @Published var progress=0.0
+    @Published var approval:String?
+    var process: Process?
+    var input: FileHandle?
+    var download: URLSessionDownloadTask?
+    var buffer=Data()
+    var tried=false
+
+    func start() {
+        guard !tried else{return}
+        tried=true
+        if FileManager.default.fileExists(atPath:weights.path){prepare(weights)}
+    }
+    func failure(_ s:String){status=s;phase="failed";busy=false}
+    func prepare(_ url:URL) {
+        phase="check";status="モデルを検証中"
+        Task {
+            let valid=await Task.detached {verify(url)}.value
+            if !valid {
+                if url != weights {try? FileManager.default.removeItem(at:url)}
+                failure("モデルを検証できません。再ダウンロードしてください。");return
+            }
+            do {
+                if url != weights {
+                    if FileManager.default.fileExists(atPath:weights.path){
+                        _ = try FileManager.default.replaceItemAt(weights,withItemAt:url)
+                    }else{try FileManager.default.moveItem(at:url,to:weights)}
+                }
+                try launch()
+            }catch{failure(error.localizedDescription)}
+        }
+    }
+    func fetch(){
+        do{try FileManager.default.createDirectory(at:storage,withIntermediateDirectories:true)}
+        catch{failure(error.localizedDescription);return}
+        phase="fetch";status="モデルをダウンロード中";progress=0
+        let tmp=storage.appendingPathComponent(UUID().uuidString+".part")
+        let task=URLSession.shared.downloadTask(with:source){file,response,error in
+            do {
+                guard let file, (response as? HTTPURLResponse)?.statusCode==200 else {throw error ?? URLError(.badServerResponse)}
+                try FileManager.default.moveItem(at:file,to:tmp)
+                Task { @MainActor in self.prepare(tmp) }
+            }catch{Task { @MainActor in self.failure(error.localizedDescription) }}
+        }
+        download=task;task.resume()
+        Task {
+            while phase=="fetch" {
+                progress=min(1,Double(task.countOfBytesReceived)/1049615680)
+                try? await Task.sleep(nanoseconds:200_000_000)
+            }
+        }
+    }
+    func launch() throws {
+        phase="starting";status="LFM3 を起動中";buffer.removeAll()
+        let p=Process(),i=Pipe(),o=Pipe()
+        let bin=Bundle.main.executableURL!.deletingLastPathComponent()
+        p.executableURL=bin.appendingPathComponent("node")
+        p.arguments=[resources.appendingPathComponent("agent.mjs").path,bin.appendingPathComponent("llama-server").path,weights.path]
+        p.currentDirectoryURL=storage
+        p.environment=["PATH":"/usr/bin:/bin","HOME":NSHomeDirectory(),"LANG":"en_US.UTF-8"]
+        p.standardInput=i;p.standardOutput=o;p.standardError=FileHandle.nullDevice
+        process=p;input=i.fileHandleForWriting
+        try p.run()
+        let read=o.fileHandleForReading
+        DispatchQueue.global().async {
+            while true {
+                let chunk=read.availableData
+                if chunk.isEmpty {break}
+                DispatchQueue.main.async {if self.process === p {self.receive(chunk)}}
+            }
+            DispatchQueue.main.async {
+                if self.process === p && self.phase != "failed" {self.failure("Pi が終了しました。もう一度起動してください。")}
+            }
+        }
+    }
+    func receive(_ data:Data) {
+        buffer.append(data)
+        while let end=buffer.firstIndex(of:10) {
+            let raw=buffer.prefix(upTo:end)
+            buffer.removeSubrange(...end)
+            guard let event=try? JSONDecoder().decode([String:String].self,from:raw),let text=event["text"] else {continue}
+            switch event["type"] {
+            case "ready":phase="ready";status="ローカル"
+            case "text":
+                if lines.last?.who != "Pi" { lines.append(Line(who:"Pi",message:"")) }
+                lines[lines.count-1].message+=text
+            case "confirm":approval=text
+            case "tool":lines.append(Line(who:"Pi · ツール",message:text))
+            case "error":lines.append(Line(who:"エラー",message:text+"\n会話の文脈をリセットしました。"))
+            case "fatal":failure(text)
+            case "done":busy=false;status="ローカル"
+            default:break
+            }
+        }
+    }
+    func send(_ body:[String:Any]){
+        guard process?.isRunning==true,let input else{return}
+        do{try input.write(contentsOf:JSONSerialization.data(withJSONObject:body)+Data([10]))}
+        catch{failure(error.localizedDescription)}
+    }
+    func ask(){
+        let text=draft.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !busy,!text.isEmpty,phase=="ready" else{return}
+        draft="";busy=true;status="生成中"
+        lines.append(Line(who:"あなた",message:text))
+        send(["action":"prompt","text":text,"folder":folder?.path ?? ""])
+    }
+    func reset(){send(["action":"reset"]);lines=[];draft=""}
+    func choose(){
+        let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.canChooseFiles=false
+        panel.prompt="このフォルダで開始"
+        panel.message="新しい会話を開始します。ファイルの読み書きは操作ごとに確認します。"
+        if panel.runModal() == .OK {folder=panel.url?.resolvingSymlinksInPath();reset()}
+    }
+    func decide(_ ok:Bool){approval=nil;send(["action":"approve","ok":ok])}
+    func close(){download?.cancel();try? input?.close();process?.terminate()}
+}
+struct Content:View {
+    @ObservedObject var s:Session
+    @FocusState var typing:Bool
+    let accent=Color(red:0.05,green:0.47,blue:0.41)
+    var body:some View {
+        VStack(spacing:0){
+            HStack(spacing:10){
+                Image(systemName:"bubble.left.and.text.bubble.right.fill").foregroundStyle(accent).font(.title2)
+                Text("Alocal").font(.title3.bold())
+                Text("LFM3-1.7B").foregroundStyle(.secondary)
+                Spacer()
+                if s.busy {ProgressView().controlSize(.small)}
+                else {Circle().fill(s.phase=="ready" ? accent : Color.secondary).frame(width:7,height:7)}
+                Text(s.phase=="failed" ? "エラー":s.status).font(.callout)
+                Divider().frame(height:16)
+                Button {NSWorkspace.shared.open(resources.appendingPathComponent("Licenses"))} label:{Image(systemName:"info.circle")}.help("ライセンス")
+                Button {s.reset();typing=true} label:{Image(systemName:"square.and.pencil")}.disabled(s.phase != "ready" || s.busy).help("新しい会話").keyboardShortcut("n")
+            }.buttonStyle(.plain).padding(18)
+            Divider()
+            if s.phase=="ready"{chat}else{setup}
+        }.frame(minWidth:590,minHeight:460).tint(accent)
+        .onAppear{s.start()}.onChange(of:s.phase){_,value in if value=="ready"{typing=true}}
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in s.close()}
+        .sheet(isPresented:Binding(get:{s.approval != nil},set:{if !$0 && s.approval != nil{s.decide(false)}})){
+            VStack(alignment:.leading,spacing:14){
+                Text("ファイル操作を許可しますか？").font(.headline)
+                ScrollView{Text(s.approval ?? "").font(.body.monospaced()).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}
+                HStack{Spacer();Button("拒否"){s.decide(false)}.keyboardShortcut(.cancelAction);Button("今回だけ許可"){s.decide(true)}}
+            }.padding(22).frame(width:520,height:360)
+        }
+    }
+    var setup:some View {
+        VStack(spacing:18){
+            Spacer()
+            Image(systemName:"cpu").font(.system(size:44)).foregroundStyle(accent)
+            if s.phase=="setup" || s.phase=="failed" {
+                Text(s.phase=="failed" ? s.status:"このMacで Pi を使う").font(.title2.bold())
+                Text("LiquidAI の LFM3-1.7B（約1.05 GB）を Hugging Face から取得します。\n取得後はオフラインで使えます。").multilineTextAlignment(.center)
+                Text("モデルには LFM Open License v1.0 が適用されます。\n年商1,000万米ドル以上の場合は、商用利用の条件をご確認ください。").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button("モデルの利用条件を読む"){NSWorkspace.shared.open(resources.appendingPathComponent("Licenses/LFM.txt"))}.buttonStyle(.link)
+                HStack{
+                    if s.phase=="failed" && FileManager.default.fileExists(atPath:weights.path){Button("起動を再試行"){s.prepare(weights)}}
+                    Button("モデルをダウンロード"){s.fetch()}.buttonStyle(.borderedProminent).controlSize(.large)
+                }
+            } else if s.phase=="fetch"{
+                ProgressView(value:s.progress).frame(width:320)
+                Text("\(Int(s.progress*100))%").monospacedDigit()
+                Button("中止"){s.download?.cancel()}
+            } else {ProgressView();Text(s.status)}
+            Spacer()
+        }.padding(24).frame(maxWidth:.infinity)
+    }
+    var chat:some View {
+        VStack(spacing:0){
+            if s.lines.isEmpty {
+                Spacer()
+                Image(systemName:"text.bubble").font(.system(size:42)).foregroundStyle(accent)
+                Text("Pi に何を聞きますか？").font(.title2.bold()).padding(.top,12)
+                Text("会話はこのウインドウを閉じると消えます。").foregroundStyle(.secondary).padding(.top,6)
+                Spacer()
+            } else {
+                ScrollViewReader {proxy in
+                    ScrollView {
+                        LazyVStack(alignment:.leading,spacing:22) {
+                            ForEach(s.lines){line in
+                                VStack(alignment:.leading,spacing:6){
+                                    HStack{
+                                        Text(line.who).font(.callout.bold()).foregroundStyle(line.who=="Pi" ? accent:Color.secondary)
+                                        Spacer()
+                                        Button{NSPasteboard.general.clearContents();NSPasteboard.general.setString(line.message,forType:.string)}label:{Image(systemName:"doc.on.doc")}.buttonStyle(.plain).foregroundStyle(.secondary).help("コピー")
+                                    }
+                                    Text(verbatim:line.message).font(.system(size:15)).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                                }
+                            }
+                            Color.clear.frame(height:1).id("end")
+                        }.padding(24)
+                    }.onChange(of:s.lines.last?.message){_,_ in proxy.scrollTo("end",anchor:.bottom)}
+                }
+            }
+            VStack(alignment:.leading,spacing:10){
+                TextField("メッセージを入力",text:$s.draft,axis:.vertical).lineLimit(2...8).textFieldStyle(.plain).font(.system(size:15)).focused($typing)
+                HStack {
+                    Button{s.choose()}label:{Label(s.folder?.lastPathComponent ?? "フォルダを選択",systemImage:"folder")}.disabled(s.busy).help(s.folder?.path ?? "ファイル操作を使う")
+                    if s.folder != nil {Button{s.folder=nil;s.reset()}label:{Image(systemName:"xmark.circle")}.buttonStyle(.plain).disabled(s.busy).help("フォルダを外して新しい会話を開始")}
+                    Spacer()
+                    if s.busy {Button("停止"){s.send(["action":"stop"])}}
+                    else {Text("⌘ ↩").foregroundStyle(.secondary);Button{s.ask();typing=true}label:{Image(systemName:"arrow.up").font(.headline).padding(3)}.buttonStyle(.borderedProminent).keyboardShortcut(.return,modifiers:.command).disabled(s.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).help("送信")}
+                }
+            }.padding(14).background(.background,in:RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(.quaternary)).padding(18)
+        }
+    }
+}
+@main struct Alocal:App {
+    @NSApplicationDelegateAdaptor(Delegate.self) var delegate
+    @StateObject var session=Session()
+    var body:some Scene {Window("Alocal",id:"chat"){Content(s:session)}.defaultSize(width:760,height:660).windowResizability(.contentMinSize)}
+}

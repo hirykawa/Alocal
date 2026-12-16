@@ -1,0 +1,8 @@
+.build/
+node_modules/
+bun
+*.log
+*.gguf
+*.app/
+*.zip
+.DS_Store
