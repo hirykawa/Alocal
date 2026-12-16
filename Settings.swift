@@ -39,6 +39,7 @@ struct Preferences:Codable,Equatable {
     var prompt=""
     var outputLimit:Int?
     var terminal=true
+    var approvedCommands:[String]?
     var connections=[Connection]()
     static func load()->Preferences {
         guard let data=UserDefaults.standard.data(forKey:"AlocalSettings"),let stored=try? JSONDecoder().decode(Preferences.self,from:data) else{return Preferences()}
@@ -73,7 +74,8 @@ struct PreferencesView:View {
                 Picker("",selection:$tab) {
                     Text("システムプロンプト").tag(0)
                     Text("ツール・連携").tag(1)
-                }.pickerStyle(.segmented).frame(width:330)
+                    Text("コマンド").tag(2)
+                }.pickerStyle(.segmented).frame(width:420)
             }
             if tab==0 {
                 Text("すべての会話で Pi に守ってほしいことを書きます。空欄で独自の指示を解除します。").foregroundStyle(.secondary)
@@ -98,10 +100,12 @@ struct PreferencesView:View {
                     Text("トークン")
                 }
                 Text("推論は最大1,024トークン。長い回答で上限に達したら、続きを生成できます。").font(.caption).foregroundStyle(.secondary)
+            } else if tab==2 {
+                CommandSettings(value:$value)
             } else {
                 Toggle(isOn:$value.terminal) {
                     Label("ターミナル",systemImage:"terminal").font(.headline)
-                    Text("日時は固定の /bin/date で取得します。zsh コマンドは毎回確認します。選択フォルダ外にもアクセスできます。").font(.callout).foregroundStyle(.secondary)
+                    Text("日時は固定の /bin/date で取得します。確認の有無は「コマンド」で設定できます。選択フォルダ外にもアクセスできます。").font(.callout).foregroundStyle(.secondary)
                 }.toggleStyle(.switch)
                 Divider()
                 HStack {
@@ -246,5 +250,48 @@ struct ConnectionView:View {
         }message:{
             Text(c.kind=="stdio" ? "Macのユーザー権限で実行します。信頼するプログラムだけ指定してください。\n"+c.url+"\n"+c.args : "次の接続先からツール一覧を取得します。\n"+c.url)
         }
+    }
+}
+
+struct CommandSettings:View {
+    @Binding var value:Preferences
+    private let commands = ["curl","pwd","sw_vers","df -h /","whoami","uname -m"]
+    private var approved:[String] {value.approvedCommands ?? []}
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text(value.terminal ? "コマンドを選んで確認方法を変更できます。" : "ターミナルがオフです。「ツール・連携」で有効にできます。")
+                .foregroundStyle(.secondary)
+            HStack(alignment:.top,spacing:12) {
+                column(true)
+                column(false)
+            }
+            Text("curl は HTTPS の取得（GET・HEAD）が対象です。確認なしにすると、URL と検索内容が外部に送信されます。")
+            Text("未登録のコマンド、ファイル送信・保存、パイプなどは毎回確認します。日時の固定取得は確認不要です。")
+                .foregroundStyle(.secondary)
+        }.font(.callout)
+    }
+
+    private func column(_ automatic:Bool)->some View {
+        VStack(alignment:.leading,spacing:8) {
+            Label(automatic ? "確認なし":"実行前に確認",systemImage:automatic ? "bolt":"hand.raised").font(.headline)
+            Divider()
+            let items = commands.filter { approved.contains($0)==automatic }
+            if items.isEmpty { Text("登録なし").foregroundStyle(.secondary) }
+            ForEach(items,id:\.self) { command in
+                Button {
+                    value.approvedCommands = automatic ? approved.filter{$0 != command} : approved + [command]
+                } label:{
+                    HStack {
+                        if !automatic { Image(systemName:"arrow.left.circle").foregroundStyle(Color.accentColor) }
+                        Text(verbatim:command).monospaced()
+                        Spacer()
+                        if automatic { Image(systemName:"arrow.right.circle").foregroundStyle(Color.accentColor) }
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).help(automatic ? "実行前に確認に移動":"確認なしに移動")
+            }
+            Spacer(minLength:0)
+        }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+         .background(.background,in:RoundedRectangle(cornerRadius:10))
     }
 }

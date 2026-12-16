@@ -1,3 +1,4 @@
+import {automaticCommand} from './commands.mjs'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -35,7 +36,7 @@ function transportFor(c, signal) {
 }
 async function withClient(c,signal,fn) {
   const timeout=timed(signal)
-  const client=new Client({name:'Alocal',version:'0.4.3'})
+  const client=new Client({name:'Alocal',version:'0.5.0'})
   const transport=transportFor(c,timeout)
   const opts={signal:timeout,timeout:30000}
   try {
@@ -129,13 +130,13 @@ export function preview(c,args){
 }
 
 // This is a user-authorized shell, not a sandbox. Do not inherit any API tokens.
-export function terminalTool(folder) {
+export function terminalTool(folder,approved) {
   return {
     name:'terminal',label:'ターミナル',
-    description:'Run one macOS zsh command after user approval. Returns stdout, stderr and exit code. Inspect this Mac (sw_vers, df -h /, pwd) or retrieve public live data with curl over HTTPS (e.g. weather via wttr.in). Non-interactive only.',
+    description:'Run one macOS zsh command under the user’s approval rules. Returns stdout, stderr and exit code. Inspect this Mac (sw_vers, df -h /, pwd) or retrieve public live data with curl over HTTPS (e.g. weather via wttr.in). Non-interactive only.',
     parameters:{type:'object',properties:{command:{type:'string',minLength:1,maxLength:4096}},required:['command'],additionalProperties:false},
     execute:async(id,{command},signal)=>{
-      const output=await runCommand(command,folder,signal)
+      const output=await runCommand(command,folder,signal,30000,approved)
       const status=JSON.parse(output)
       return {...result(output),details:{failed:status.exitCode!==0||!!status.reason}}
     }
@@ -148,11 +149,12 @@ export function checkCommand(s){
  if(typeof s!=='string'||!s.trim()||s.length>4096||/[\x00-\x09\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u.test(s))throw Error('表示できないコマンドです。')
  return s
 }
-export function runCommand(command,folder,signal,timeout=30000) {
+export function runCommand(command,folder,signal,timeout=30000,approved=[]) {
   checkCommand(command)
   signal?.throwIfAborted()
   return new Promise((ok,fail)=>{
-    const child=spawn('/bin/zsh',['-f','-c',command],{
+    const [file,...argv]=automaticCommand(command,approved) ?? ['/bin/zsh','-f','-c',command]
+    const child=spawn(file,argv,{
       cwd:terminalDir(folder),detached:true,stdio:['ignore','pipe','pipe'],
       env:{PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',LANG:'en_US.UTF-8',HOME:os.homedir(),USER:os.userInfo().username}
     })

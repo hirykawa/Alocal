@@ -1,3 +1,4 @@
+import {automaticCommand} from './commands.mjs'
 import {activityLabel,continuePayload,contextSize,maximumLimit,generationLimit,stageFor,describe,continuationPrompt} from './generation.mjs'
 import {terminalTool,terminalDir,checkCommand,clockTool,discover,makeTool,preview} from './tools.mjs'
 import { Agent } from '@earendil-works/pi-agent-core'
@@ -53,11 +54,11 @@ function deny(){
  send('notice','操作を取り消しました。')
  return {block:true,terminate:true,reason:'Cancelled'}
 }
-function create(folder,{prompt='',terminal=true,connections=[],outputLimit}={},messages=[],clockOnly=false){
+function create(folder,{prompt='',terminal=true,approvedCommands=[],connections=[],outputLimit}={},messages=[],clockOnly=false){
  const enabled=connections.filter(x=>x.enabled)
  const external=new Map(enabled.map(c=>[c.name,c]))
  const tools=folder?['ls','read','write','edit'].map(name=>createTool(name,folder)):[]
- if(terminal) tools.push(terminalTool(folder),clockTool)
+ if(terminal) tools.push(terminalTool(folder,approvedCommands),clockTool)
  tools.push(...enabled.map(makeTool))
  const systemPrompt=[
    prompt,
@@ -86,7 +87,7 @@ function create(folder,{prompt='',terminal=true,connections=[],outputLimit}={},m
    }
    if(terminal && toolCall.name==='terminal'){
      const command=checkCommand(args.command)
-     if(!await askPermission('ターミナル · /bin/zsh -f\n作業場所：'+terminalDir(folder)+'\nフォルダ外の変更や外部通信も可能です。出力は Pi に渡されます。\n\n'+command))return deny()
+     if(!automaticCommand(command,approvedCommands) && !await askPermission('ターミナル · /bin/zsh -f\n作業場所：'+terminalDir(folder)+'\nフォルダ外の変更や外部通信も可能です。出力は Pi に渡されます。\n\n'+command))return deny()
      stage(describe(toolCall.name))
      return
    }
