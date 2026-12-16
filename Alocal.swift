@@ -18,6 +18,7 @@ struct Line:Identifiable {
     let id=UUID()
     let who:String
     var message:String
+    var actions=[String]()
 }
 final class Delegate:NSObject,NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
@@ -31,8 +32,10 @@ final class Delegate:NSObject,NSApplicationDelegate {
     @Published var busy=false
     @Published var stage="入力を処理中"
     @Published var limitMessage:String?
-    @Published var answerLength=0
-    var started=Date()
+    @Published var sidebar=true
+    @Published var recent=[ThreadState]()
+    @Published var threadID=UUID()
+    var settingsTab=0
     @Published var progress=0.0
     @Published var settings=Preferences.load()
     @Published var showSettings=false
@@ -125,7 +128,6 @@ final class Delegate:NSObject,NSApplicationDelegate {
             case "limit":limitMessage=text
             case "notice":lines.append(Line(who:"Alocal",message:text))
             case "text":
-                answerLength+=text.count
                 if lines.last?.who != "Pi" { lines.append(Line(who:"Pi",message:"")) }
                 lines[lines.count-1].message+=text
             case "discovery":
@@ -134,7 +136,11 @@ final class Delegate:NSObject,NSApplicationDelegate {
                 if available.isEmpty {discoveryError="登録可能なツールがありません。"}
             case "discoveryError":discovering=false;discoveryError=text
             case "confirm":approval=text
-            case "tool":lines.append(Line(who:"Pi · ツール",message:text))
+            case "discard":
+                if lines.last?.who=="Pi" {lines.removeLast()}
+            case "activity":
+                if lines.last?.who != "操作" {lines.append(Line(who:"操作",message:""))}
+                lines[lines.count-1].actions.append(text)
             case "error":lines.append(Line(who:"エラー",message:text+"\n会話の文脈をリセットしました。"))
             case "fatal":failure(text)
             case "done":busy=false;status="ローカル"
@@ -144,7 +150,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
     }
     func send(_ body:[String:Any]){
         guard process?.isRunning==true,let input else{return}
-        do{try input.write(contentsOf:JSONSerialization.data(withJSONObject:body)+Data([10]))}
+        do{try input.write(contentsOf:JSONSerialization.data(withJSONObject:body.merging(["session":threadID.uuidString]){a,_ in a})+Data([10]))}
         catch{failure(error.localizedDescription)}
     }
     func ask(){
@@ -155,7 +161,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
         send(["action":"prompt","text":text,"settings":settings.dictionary,"folder":folder?.path ?? ""])
     }
     func begin(){
-        limitMessage=nil;answerLength=0;started=Date();stage="入力を処理中"
+        limitMessage=nil;stage="入力を処理中"
         busy=true;status="生成中"
     }
     func resumeAnswer(){
@@ -163,12 +169,11 @@ final class Delegate:NSObject,NSApplicationDelegate {
         begin()
         send(["action":"continue","settings":settings.dictionary,"folder":folder?.path ?? ""])
     }
-    func reset(){send(["action":"reset"]);lines=[];draft="";limitMessage=nil}
     func choose(){
         let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.canChooseFiles=false
         panel.prompt="このフォルダで開始"
         panel.message="新しい会話を開始します。ファイルの読み書きは操作ごとに確認します。"
-        if panel.runModal() == .OK {folder=panel.url?.resolvingSymlinksInPath();reset()}
+        if panel.runModal() == .OK {newChat(in:panel.url?.resolvingSymlinksInPath(),keepDraft:true)}
     }
     func decide(_ ok:Bool){approval=nil;send(["action":"approve","ok":ok])}
     func close(){download?.cancel();try? input?.close();process?.terminate()}
@@ -178,26 +183,31 @@ struct Content:View {
     @FocusState var typing:Bool
     let accent=Color(red:0.05,green:0.47,blue:0.41)
     var body:some View {
-        VStack(spacing:0){
+        HStack(spacing:0) {
+            if s.sidebar && s.phase=="ready" {Workspace(s:s);Divider()}
+            VStack(spacing:0){
             HStack(spacing:10){
-                Image(systemName:"bubble.left.and.text.bubble.right.fill").foregroundStyle(accent).font(.title2)
-                Text("Alocal").font(.title3.bold())
+                if s.phase=="ready" {
+                    Button{s.sidebar.toggle()}label:{Image(systemName:"sidebar.left")}.help("サイドバー")
+                }
+                if !s.sidebar || s.phase != "ready" {Text("Alocal").font(.title3.bold())}
                 Text("LFM3-1.7B").foregroundStyle(.secondary)
                 Spacer()
                 if s.busy {ProgressView().controlSize(.small)}
                 else {Circle().fill(s.phase=="ready" ? accent : Color.secondary).frame(width:7,height:7)}
                 Text(s.phase=="failed" ? "エラー":s.status).font(.callout)
                 Divider().frame(height:16)
-                Button {s.showSettings=true} label:{Image(systemName:"gearshape")}.keyboardShortcut(",",modifiers:.command).help("設定").disabled(s.phase != "ready" || s.busy)
+                Button {s.settingsPage(0)} label:{Image(systemName:"gearshape")}.keyboardShortcut(",",modifiers:.command).help("設定").disabled(s.phase != "ready" || s.busy)
                 Button {NSWorkspace.shared.open(resources.appendingPathComponent("Licenses"))} label:{Image(systemName:"info.circle")}.help("ライセンス")
-                Button {s.reset();typing=true} label:{Image(systemName:"square.and.pencil")}.disabled(s.phase != "ready" || s.busy).help("新しい会話").keyboardShortcut("n")
+                Button {s.newChat();typing=true} label:{Image(systemName:"square.and.pencil")}.disabled(s.phase != "ready" || s.busy).help("新しい会話").keyboardShortcut("n")
             }.buttonStyle(.plain).padding(18)
             Divider()
             if s.phase=="ready"{chat}else{setup}
-        }.frame(minWidth:590,minHeight:460).tint(accent)
+            }
+        }.frame(minWidth:s.sidebar ? 720:540,minHeight:480).tint(accent)
         .onAppear{s.start()}.onChange(of:s.phase){_,value in if value=="ready"{typing=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in s.close()}
-        .sheet(isPresented:$s.showSettings){PreferencesView(s:s,value:s.settings)}
+        .sheet(isPresented:$s.showSettings){PreferencesView(s:s,value:s.settings,tab:s.settingsTab)}
         .sheet(isPresented:Binding(get:{s.approval != nil},set:{if !$0 && s.approval != nil{s.decide(false)}})){
             VStack(alignment:.leading,spacing:14){
                 Text("ツールの実行を許可しますか？").font(.headline)
@@ -231,30 +241,27 @@ struct Content:View {
         VStack(spacing:0){
             if s.lines.isEmpty {
                 Spacer()
-                Image(systemName:"text.bubble").font(.system(size:42)).foregroundStyle(accent)
-                Text("Pi に何を聞きますか？").font(.title2.bold()).padding(.top,12)
-                if s.settings.clock {
-                    Button("今の日時を教えて"){s.draft="今の日時を教えて";s.ask()}.padding(.top,12)
-                }
-                Text("会話はこのウインドウを閉じると消えます。").foregroundStyle(.secondary).padding(.top,6)
+                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:70,height:70)
+                Text("何をお手伝いしましょうか？").font(.title2.bold()).padding(.top,12)
+                HStack(spacing:10) {
+                    if s.settings.clock {
+                        Button{s.draft="今の日時を教えて";s.ask()}label:{Label("今の日時",systemImage:"clock")}
+                    }
+                    Button{s.choose()}label:{Label("フォルダで作業",systemImage:"folder")}
+                    Button{s.settingsPage(1)}label:{Label("ツールを設定",systemImage:"slider.horizontal.3")}
+                }.controlSize(.large).padding(.top,18)
                 Spacer()
             } else {
                 ScrollViewReader {proxy in
                     ScrollView {
                         LazyVStack(alignment:.leading,spacing:22) {
                             ForEach(s.lines){line in
-                                VStack(alignment:.leading,spacing:6){
-                                    HStack{
-                                        Text(line.who).font(.callout.bold()).foregroundStyle(line.who=="Pi" ? accent:Color.secondary)
-                                        Spacer()
-                                        Button{NSPasteboard.general.clearContents();NSPasteboard.general.setString(line.message,forType:.string)}label:{Image(systemName:"doc.on.doc")}.buttonStyle(.plain).foregroundStyle(.secondary).help("コピー")
-                                    }
-                                    Text(verbatim:line.message).font(.system(size:15)).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
-                                }
+                                ConversationLine(line:line,accent:accent)
                             }
                             Color.clear.frame(height:1).id("end")
-                        }.padding(24)
-                    }.onChange(of:s.lines.last?.message){_,_ in proxy.scrollTo("end",anchor:.bottom)}
+                        }.padding(24).frame(maxWidth:820).frame(maxWidth:.infinity)
+                    }.id(s.threadID).onAppear{proxy.scrollTo("end",anchor:.bottom)}
+                    .onChange(of:s.lines.last?.message){_,_ in proxy.scrollTo("end",anchor:.bottom)}
                 }
             }
             if s.busy {
@@ -262,10 +269,6 @@ struct Content:View {
                     Image(systemName:"waveform").foregroundStyle(accent)
                     Text(verbatim:s.stage).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    if s.answerLength>0 {Text("\(s.answerLength)文字")}
-                    TimelineView(.periodic(from:s.started,by:1)) { context in
-                        Text("\(max(0,Int(context.date.timeIntervalSince(s.started))))秒")
-                    }
                 }.font(.callout.monospacedDigit()).padding(.horizontal,24).padding(.top,8)
             } else if let message=s.limitMessage {
                 HStack{
@@ -279,7 +282,7 @@ struct Content:View {
                 TextField("メッセージを入力",text:$s.draft,axis:.vertical).lineLimit(2...8).textFieldStyle(.plain).font(.system(size:15)).focused($typing)
                 HStack {
                     Button{s.choose()}label:{Label(s.folder?.lastPathComponent ?? "フォルダを選択",systemImage:"folder")}.disabled(s.busy).help(s.folder?.path ?? "ファイル操作を使う")
-                    if s.folder != nil {Button{s.folder=nil;s.reset()}label:{Image(systemName:"xmark.circle")}.buttonStyle(.plain).disabled(s.busy).help("フォルダを外して新しい会話を開始")}
+                    if s.folder != nil {Button{s.newChat(keepDraft:true)}label:{Image(systemName:"xmark.circle")}.buttonStyle(.plain).disabled(s.busy).help("フォルダを外して新しい会話を開始")}
                     Spacer()
                     if s.busy {Button("停止"){s.send(["action":"stop"])}}
                     else {Text("⌘ ↩").foregroundStyle(.secondary);Button{s.ask();typing=true}label:{Image(systemName:"arrow.up").font(.headline).padding(3)}.buttonStyle(.borderedProminent).keyboardShortcut(.return,modifiers:.command).disabled(s.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).help("送信")}
@@ -291,5 +294,5 @@ struct Content:View {
 @main struct Alocal:App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
     @StateObject var session=Session()
-    var body:some Scene {Window("Alocal",id:"chat"){Content(s:session)}.defaultSize(width:760,height:660).windowResizability(.contentMinSize)}
+    var body:some Scene {Window("Alocal",id:"chat"){Content(s:session)}.defaultSize(width:980,height:710).windowResizability(.contentMinSize)}
 }

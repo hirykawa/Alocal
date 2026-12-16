@@ -32,3 +32,13 @@ test('if no answer text exists request a fresh answer with thinking off',()=>{
   assert.equal(p.tools,undefined)
   assert.equal(p.chat_template_kwargs.enable_thinking,false)
 })
+
+import {activityLabel} from '../generation.mjs'
+test('tool events reveal the operation only, without raw payloads or model-supplied paths',()=>{
+  const result={content:[{type:'text',text:'should-not-appear'}]}
+  assert.equal(stageFor({type:'tool_execution_end',result}),'実行結果を処理中')
+  assert.equal(activityLabel('terminal'),'コマンドの実行')
+  assert.equal(activityLabel('read',true),'ファイルの読み取り（失敗）')
+  assert.equal(activityLabel('current_datetime'),'日時の確認')
+  assert.equal(activityLabel('tool/path'),'外部ツール')
+})

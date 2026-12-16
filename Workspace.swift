@@ -1,0 +1,115 @@
+import SwiftUI
+
+struct ThreadState: Identifiable {
+    var id:UUID
+    var lines:[Line]
+    var draft:String
+    var folder:URL?
+    var limit:String?
+    var title:String { String((lines.first?.message ?? (draft.isEmpty ? "新しい会話":draft)).prefix(60)).replacingOccurrences(of:"\n",with:" ") }
+}
+
+extension Session {
+    var current:ThreadState {ThreadState(id:threadID,lines:lines,draft:draft,folder:folder,limit:limitMessage)}
+    func switchTo(_ target:ThreadState){
+        guard !busy,target.id != threadID else{return}
+        recent.removeAll{$0.id==target.id}
+        if !lines.isEmpty || !draft.isEmpty {recent.insert(current,at:0)}
+        threadID=target.id;lines=target.lines;draft=target.draft
+        folder=target.folder;limitMessage=target.limit
+    }
+    func newChat(in location:URL?=nil,keepDraft:Bool=false){
+        let input=keepDraft ? draft:""
+        if keepDraft {draft=""}
+        switchTo(ThreadState(id:UUID(),lines:[],draft:input,folder:location,limit:nil))
+    }
+    func settingsPage(_ index:Int){
+        settingsTab=index
+        showSettings=true
+    }
+}
+
+struct Workspace:View {
+    @ObservedObject var s:Session
+    let accent=Color(red:0.05,green:0.47,blue:0.41)
+    var body:some View {
+        VStack(alignment:.leading,spacing:14){
+            HStack(spacing:9){
+                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:32,height:32)
+                Text("Alocal").font(.system(size:18,weight:.semibold))
+            }
+            Button{ s.newChat() }label:{
+                Label("新しい会話",systemImage:"plus").frame(maxWidth:.infinity,alignment:.leading).padding(10)
+                    .background(accent,in:RoundedRectangle(cornerRadius:9)).foregroundStyle(.white)
+            }.disabled(s.busy)
+            Text("このセッション").font(.caption).foregroundStyle(.secondary).padding(.top,6)
+            ScrollView{
+                VStack(spacing:4) {
+                    ForEach([s.current]+s.recent) { thread in
+                        let selected=thread.id==s.threadID
+                        Button{s.switchTo(thread)}label:{
+                            HStack(spacing:7) {
+                                Image(systemName:thread.folder==nil ? "bubble.left":"folder")
+                                    .frame(width:16).foregroundStyle(selected ? accent:Color.secondary)
+                                Text(verbatim:thread.title).lineLimit(1).truncationMode(.tail)
+                                Spacer(minLength:0)
+                            }.padding(9).contentShape(Rectangle())
+                                .background(selected ? accent.opacity(0.13):Color.clear,in:RoundedRectangle(cornerRadius:8))
+                        }.disabled(s.busy).help(thread.title)
+                    }
+                }
+            }
+            Text("会話は終了時に消えます").font(.caption).foregroundStyle(.secondary)
+            Divider()
+            Button{s.settingsPage(1)}label:{Label("ツール・連携",systemImage:"puzzlepiece.extension").frame(maxWidth:.infinity,alignment:.leading)}
+                .disabled(s.busy)
+            Button{s.settingsPage(0)}label:{Label("設定",systemImage:"gearshape").frame(maxWidth:.infinity,alignment:.leading)}
+                .disabled(s.busy)
+        }.buttonStyle(.plain).padding(16).frame(width:210).background(.bar)
+    }
+}
+
+struct ConversationLine:View {
+    let line:Line
+    let accent:Color
+    @ViewState private var expanded=false
+    var body:some View{
+        if line.who=="操作" {
+            DisclosureGroup(isExpanded:$expanded) {
+                VStack(alignment:.leading,spacing:5){
+                    ForEach(line.actions.indices,id:\.self){i in
+                        Text(verbatim:"·  "+line.actions[i])
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(.top,4)
+            } label:{
+                Label(line.actions.count==1 ? (line.actions.first ?? "操作") : "操作履歴（\(line.actions.count)件）", systemImage:"wrench.and.screwdriver")
+            }.font(.callout).foregroundStyle(.secondary)
+        } else if line.who=="あなた" {
+            HStack {
+                Spacer(minLength:36)
+                Text(verbatim:line.message).textSelection(.enabled).font(.system(size:15)).lineSpacing(4)
+                    .fixedSize(horizontal:false,vertical:true).padding(.horizontal,15).padding(.vertical,11)
+                    .background(accent.opacity(0.1),in:RoundedRectangle(cornerRadius:16))
+                    .contextMenu {Button("コピー"){copy()}}
+            }
+        } else {
+            VStack(alignment:.leading,spacing:0){
+                HStack {
+                    Image(systemName:line.who=="Pi" ? "sparkle":"info.circle")
+                    Text(line.who).fontWeight(.semibold)
+                    Spacer()
+                    Button{copy()}label:{Image(systemName:"doc.on.doc")}.buttonStyle(.plain).foregroundStyle(.secondary).help("全文をコピー")
+                }.font(.callout).foregroundStyle(line.who=="Pi" ? accent:Color.secondary)
+                if line.who=="Pi" {
+                    MarkdownAnswer(source:line.message).equatable()
+                } else {
+                    Text(verbatim:line.message).textSelection(.enabled).padding(.top,6)
+                }
+            }
+        }
+    }
+    func copy(){
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(line.message,forType:.string)
+    }
+}

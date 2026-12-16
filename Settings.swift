@@ -64,7 +64,7 @@ struct PreferencesView:View {
     @ObservedObject var s:Session
     @ViewState var value:Preferences
     @ViewState private var editing:Connection?
-    @ViewState private var tab=0
+    @ViewState var tab=0
     @Environment(\.dismiss) var dismiss
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
@@ -148,8 +148,7 @@ struct PreferencesView:View {
                     if value != s.settings {
                         value.save()
                         s.settings=value
-                        s.send(["action":"reset"])
-                        s.lines=[];s.limitMessage=nil
+                        s.newChat(in:s.folder,keepDraft:true)
                     }
                     dismiss()
                 }.buttonStyle(.borderedProminent).disabled(value.prompt.count>3000)

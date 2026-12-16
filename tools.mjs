@@ -35,7 +35,7 @@ function transportFor(c, signal) {
 }
 async function withClient(c,signal,fn) {
   const timeout=timed(signal)
-  const client=new Client({name:'Alocal',version:'0.3.0'})
+  const client=new Client({name:'Alocal',version:'0.4.0'})
   const transport=transportFor(c,timeout)
   const opts={signal:timeout,timeout:30000}
   try {
@@ -134,7 +134,11 @@ export function terminalTool(folder) {
     name:'terminal',label:'ターミナル',
     description:'Run one macOS zsh command after user approval. Returns stdout, stderr and exit code. Use date for time, pwd for current directory. Non-interactive only.',
     parameters:{type:'object',properties:{command:{type:'string',minLength:1,maxLength:4096}},required:['command'],additionalProperties:false},
-    execute:async(id,{command},signal)=>result(await runCommand(command,folder,signal))
+    execute:async(id,{command},signal)=>{
+      const output=await runCommand(command,folder,signal)
+      const status=JSON.parse(output)
+      return {...result(output),details:{failed:status.exitCode!==0||!!status.reason}}
+    }
   }
 }
 import {spawn,execFileSync} from 'node:child_process'

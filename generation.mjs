@@ -36,3 +36,11 @@ export function continuePayload(p){
   p.continue_final_message='content'
   p.add_generation_prompt=false
 }
+
+// A tool's arguments, output and paths belong to the agent, not the transcript.
+export function activityLabel(name, failed=false, cancelled=false) {
+  const labels=new Map([['current_datetime','日時の確認'],['terminal','コマンドの実行'],
+    ['read','ファイルの読み取り'],['ls','フォルダの確認'],['write','ファイルの書き込み'],['edit','ファイルの編集']])
+  const label=labels.get(name) || (/^[A-Za-z][A-Za-z0-9_]{0,47}$/.test(name) ? name : '外部ツール')
+  return label+(cancelled?'（キャンセル）':failed?'（失敗）':'')
+}
