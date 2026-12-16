@@ -35,7 +35,7 @@ function transportFor(c, signal) {
 }
 async function withClient(c,signal,fn) {
   const timeout=timed(signal)
-  const client=new Client({name:'Alocal',version:'0.4.1'})
+  const client=new Client({name:'Alocal',version:'0.4.2'})
   const transport=transportFor(c,timeout)
   const opts={signal:timeout,timeout:30000}
   try {
@@ -132,7 +132,7 @@ export function preview(c,args){
 export function terminalTool(folder) {
   return {
     name:'terminal',label:'ターミナル',
-    description:'Run one macOS zsh command after user approval. Returns stdout, stderr and exit code. Use date for time, pwd for current directory. Non-interactive only.',
+    description:'Run one macOS zsh command after user approval. Returns stdout, stderr and exit code. Inspect this Mac (sw_vers, df -h /, pwd) or retrieve public live data with curl over HTTPS (e.g. weather via wttr.in). Non-interactive only.',
     parameters:{type:'object',properties:{command:{type:'string',minLength:1,maxLength:4096}},required:['command'],additionalProperties:false},
     execute:async(id,{command},signal)=>{
       const output=await runCommand(command,folder,signal)
