@@ -43,6 +43,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
     @Published var available=[RemoteTool]()
     @Published var discoveryError=""
     @Published var approval:String?
+    var modelPID:pid_t = 0
     var process: Process?
     var input: FileHandle?
     var download: URLSessionDownloadTask?
@@ -123,7 +124,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
             buffer.removeSubrange(...end)
             guard let event=try? JSONDecoder().decode([String:String].self,from:raw),let text=event["text"] else {continue}
             switch event["type"] {
-            case "ready":phase="ready";status="ローカル"
+            case "ready":modelPID=pid_t(text) ?? 0;phase="ready";status="ローカル"
             case "stage":stage=text
             case "limit":limitMessage=text
             case "notice":lines.append(Line(who:"Alocal",message:text))
@@ -193,6 +194,10 @@ struct Content:View {
                 if !s.sidebar || s.phase != "ready" {Text("Alocal").font(.title3.bold())}
                 Text("LFM3-1.7B").foregroundStyle(.secondary)
                 Spacer()
+                if s.phase=="ready",let pi=s.process {
+                    MemoryIndicator(piPID:pi.processIdentifier,modelPID:s.modelPID)
+                    Divider().frame(height:16)
+                }
                 if s.busy {ProgressView().controlSize(.small)}
                 else {Circle().fill(s.phase=="ready" ? accent : Color.secondary).frame(width:7,height:7)}
                 Text(s.phase=="failed" ? "エラー":s.status).font(.callout)

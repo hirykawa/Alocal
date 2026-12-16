@@ -133,7 +133,7 @@ for(let i=0;i<1800;i++){
  if(i===1799){send('fatal','起動がタイムアウトしました。');shutdown()}
  await wait(100)
 }
-send('ready')
+send('ready',String(server.pid))
 let busy=false,pending='',timer,sentText=false
 const sessions=new Map()
 function flush(){
