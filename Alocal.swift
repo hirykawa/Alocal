@@ -244,7 +244,7 @@ struct Content:View {
                 Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:70,height:70)
                 Text("何をお手伝いしましょうか？").font(.title2.bold()).padding(.top,12)
                 HStack(spacing:10) {
-                    if s.settings.clock {
+                    if s.settings.terminal {
                         Button{s.draft="今の日時を教えて";s.ask()}label:{Label("今の日時",systemImage:"clock")}
                     }
                     Button{s.choose()}label:{Label("フォルダで作業",systemImage:"folder")}

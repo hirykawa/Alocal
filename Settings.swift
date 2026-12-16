@@ -38,8 +38,7 @@ struct Connection: Codable, Identifiable, Equatable {
 struct Preferences:Codable,Equatable {
     var prompt=""
     var outputLimit:Int?
-    var clock=true
-    var terminal=false
+    var terminal=true
     var connections=[Connection]()
     static func load()->Preferences {
         guard let data=UserDefaults.standard.data(forKey:"AlocalSettings"),let stored=try? JSONDecoder().decode(Preferences.self,from:data) else{return Preferences()}
@@ -100,13 +99,9 @@ struct PreferencesView:View {
                 }
                 Text("推論は最大1,024トークン。長い回答で上限に達したら、続きを生成できます。").font(.caption).foregroundStyle(.secondary)
             } else {
-                Toggle(isOn:$value.clock) {
-                    Label("現在日時",systemImage:"clock").font(.headline)
-                    Text("固定の /bin/date で日時を取得します。確認は不要です。").font(.callout).foregroundStyle(.secondary)
-                }.toggleStyle(.switch)
                 Toggle(isOn:$value.terminal) {
                     Label("ターミナル",systemImage:"terminal").font(.headline)
-                    Text("毎回確認して zsh を実行します。選択フォルダの外にもアクセスできます。").font(.callout).foregroundStyle(.secondary)
+                    Text("日時は固定の /bin/date で取得します。zsh コマンドは毎回確認します。選択フォルダ外にもアクセスできます。").font(.callout).foregroundStyle(.secondary)
                 }.toggleStyle(.switch)
                 Divider()
                 HStack {
