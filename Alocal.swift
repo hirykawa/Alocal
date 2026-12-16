@@ -30,6 +30,11 @@ final class Delegate:NSObject,NSApplicationDelegate {
     @Published var folder:URL?
     @Published var busy=false
     @Published var progress=0.0
+    @Published var settings=Preferences.load()
+    @Published var showSettings=false
+    @Published var discovering=false
+    @Published var available=[RemoteTool]()
+    @Published var discoveryError=""
     @Published var approval:String?
     var process: Process?
     var input: FileHandle?
@@ -42,7 +47,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
         tried=true
         if FileManager.default.fileExists(atPath:weights.path){prepare(weights)}
     }
-    func failure(_ s:String){status=s;phase="failed";busy=false}
+    func failure(_ s:String){discovering=false;approval=nil;status=s;phase="failed";busy=false}
     func prepare(_ url:URL) {
         phase="check";status="モデルを検証中"
         Task {
@@ -115,6 +120,11 @@ final class Delegate:NSObject,NSApplicationDelegate {
             case "text":
                 if lines.last?.who != "Pi" { lines.append(Line(who:"Pi",message:"")) }
                 lines[lines.count-1].message+=text
+            case "discovery":
+                discovering=false
+                available=(try? JSONDecoder().decode([RemoteTool].self,from:Data(text.utf8))) ?? []
+                if available.isEmpty {discoveryError="登録可能なツールがありません。"}
+            case "discoveryError":discovering=false;discoveryError=text
             case "confirm":approval=text
             case "tool":lines.append(Line(who:"Pi · ツール",message:text))
             case "error":lines.append(Line(who:"エラー",message:text+"\n会話の文脈をリセットしました。"))
@@ -134,7 +144,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
         guard !busy,!text.isEmpty,phase=="ready" else{return}
         draft="";busy=true;status="生成中"
         lines.append(Line(who:"あなた",message:text))
-        send(["action":"prompt","text":text,"folder":folder?.path ?? ""])
+        send(["action":"prompt","text":text,"settings":settings.dictionary,"folder":folder?.path ?? ""])
     }
     func reset(){send(["action":"reset"]);lines=[];draft=""}
     func choose(){
@@ -161,6 +171,7 @@ struct Content:View {
                 else {Circle().fill(s.phase=="ready" ? accent : Color.secondary).frame(width:7,height:7)}
                 Text(s.phase=="failed" ? "エラー":s.status).font(.callout)
                 Divider().frame(height:16)
+                Button {s.showSettings=true} label:{Image(systemName:"gearshape")}.keyboardShortcut(",",modifiers:.command).help("設定").disabled(s.phase != "ready" || s.busy)
                 Button {NSWorkspace.shared.open(resources.appendingPathComponent("Licenses"))} label:{Image(systemName:"info.circle")}.help("ライセンス")
                 Button {s.reset();typing=true} label:{Image(systemName:"square.and.pencil")}.disabled(s.phase != "ready" || s.busy).help("新しい会話").keyboardShortcut("n")
             }.buttonStyle(.plain).padding(18)
@@ -169,9 +180,10 @@ struct Content:View {
         }.frame(minWidth:590,minHeight:460).tint(accent)
         .onAppear{s.start()}.onChange(of:s.phase){_,value in if value=="ready"{typing=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in s.close()}
+        .sheet(isPresented:$s.showSettings){PreferencesView(s:s,value:s.settings)}
         .sheet(isPresented:Binding(get:{s.approval != nil},set:{if !$0 && s.approval != nil{s.decide(false)}})){
             VStack(alignment:.leading,spacing:14){
-                Text("ファイル操作を許可しますか？").font(.headline)
+                Text("ツールの実行を許可しますか？").font(.headline)
                 ScrollView{Text(s.approval ?? "").font(.body.monospaced()).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}
                 HStack{Spacer();Button("拒否"){s.decide(false)}.keyboardShortcut(.cancelAction);Button("今回だけ許可"){s.decide(true)}}
             }.padding(22).frame(width:520,height:360)
@@ -204,6 +216,9 @@ struct Content:View {
                 Spacer()
                 Image(systemName:"text.bubble").font(.system(size:42)).foregroundStyle(accent)
                 Text("Pi に何を聞きますか？").font(.title2.bold()).padding(.top,12)
+                if s.settings.clock {
+                    Button("今の日時を教えて"){s.draft="今の日時を教えて";s.ask()}.padding(.top,12)
+                }
                 Text("会話はこのウインドウを閉じると消えます。").foregroundStyle(.secondary).padding(.top,6)
                 Spacer()
             } else {
