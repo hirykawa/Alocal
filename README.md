@@ -4,9 +4,15 @@ Apple Silicon の Mac で、[Pi](https://pi.dev/) と [LiquidAI LFM3-1.7B](https
 
 **[Mac 版をダウンロード](https://github.com/hirykawa/Alocal/releases/latest)** · [ライセンス](#ライセンス)
 
+## 自動アップデート
+
+v0.6.0 から、起動時と起動中の6時間ごとに GitHub Releases の最新版を確認します。インストール先は書き込み可能な `~/Applications/Alocal.app` または `/Applications/Alocal.app` を使ってください。更新のために GitHub に接続します。モデルや会話の内容は送信しません。オフラインで使用する場合は、メニューバーの「Alocal」→「自動アップデート」で停止できます。その下の項目から手動確認や更新状況の確認ができます。
+
+更新情報の Ed25519 署名、ZIP の SHA-256、展開後のアプリの識別子、バージョン、対応 OS とコード署名を検証してから入れ替えます。検証に失敗した場合や書き込み権限がない場合は旧版を維持します。自動で終了することはありません。次回起動から新版が有効になります。モデルと設定はそのまま使えます。旧版（v0.5.0 以前）からの初回更新は手動です。
+
 ## はじめに
 
-1. Apple Silicon 搭載の Mac（macOS 14 以降）で、リリースの `Alocal-0.5.0-macOS-arm64.zip` を展開します。
+1. Apple Silicon 搭載の Mac（macOS 14 以降）で、リリースの `Alocal-0.6.0-macOS-arm64.zip` を展開します。
 2. `Alocal.app` を「アプリケーション」に移して起動します。
 3. 初回はモデルの利用条件を確認して「モデルをダウンロード」を押します。Hugging Face から約1.05 GBのモデルを取得し、SHA-256 を検証します。
 4. メッセージを入力し、⌘ + Return または矢印ボタンで送信します。⌘ + N で新しい会話を始められます。左のサイドバーから以前の会話に戻ると、下書きと作業フォルダも復元されます。アプリを終了すると会話と下書きは消えます。
@@ -103,3 +109,9 @@ python3 smoke.py "$app/MacOS/node" "$app/Resources/agent.mjs" "$app/MacOS/llama-
 - Alocal の独自コードは [MIT](LICENSE) です。Pi や Liquid AI の公式アプリではありません。
 - [Pi 1.10.0](licenses/Pi.txt) と [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c/LICENSE) は MIT です。[MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)、Node.js と各ライブラリにはそれぞれの条件が適用されます。配布版の情報ボタンから同梱のライセンスと著作権表示を開けます。
 - モデルは配布 ZIP に含めません。取得する [LFM3-1.7B-QAD-Q4_0.gguf](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/tree/cd0c74c575b5c416f3011b5b4c298077f26ca8c2) は [LFM Open License v1.0](licenses/LFM.txt) の対象です。商用利用には年商に基づく制限があります。年商1,000万米ドル以上の場合は商用利用前に第1条・第5条を確認し、必要に応じて Liquid AI にお問い合わせください。
+
+### 配布用の更新情報
+
+リリース担当者はバージョンとビルド番号を更新し、コミットと対応するタグを push した後、`scripts/release.sh リリースノートのパス` を実行します。ビルド、更新情報への署名、検証テストを経て ZIP・SHA256SUMS・Alocal-update.json を公開します。公開後は `.build/update-tests --live` で GitHub 上の最新版から一時ディレクトリへの更新を検証できます。
+
+署名用秘密鍵はリリース担当者の `~/.config/Alocal-release/ed25519.key` に保管し、別途安全にバックアップしてください。通常のビルドには不要です。独自配布する場合は GitHub の配布先を変更し、`swift scripts/sign-update.swift --init` で独自の鍵を作成して、表示された公開鍵を Updates.swift に設定します。

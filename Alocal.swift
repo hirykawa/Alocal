@@ -299,5 +299,25 @@ struct Content:View {
 @main struct Alocal:App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
     @StateObject var session=Session()
-    var body:some Scene {Window("Alocal",id:"chat"){Content(s:session)}.defaultSize(width:980,height:710).windowResizability(.contentMinSize)}
+    @StateObject var updates=Updates()
+    @AppStorage("automaticUpdates") var automatic=true
+    var body:some Scene {
+        Window("Alocal",id:"chat"){
+            Content(s:session)
+                .task(id:automatic) {
+                    guard automatic else {updates.cancel();return}
+                    while !Task.isCancelled {
+                        updates.check()
+                        do {try await Task.sleep(for:.seconds(6*3600))} catch {return}
+                    }
+                }
+        }.defaultSize(width:980,height:710).windowResizability(.contentMinSize)
+        .commands {
+            CommandGroup(after:.appInfo) {
+                Toggle("自動アップデート",isOn:$automatic)
+                Button(updates.status){updates.check()}.disabled(updates.checking || updates.installed)
+                if updates.installed { Text("会話と下書きは終了時に消えます") }
+            }
+        }
+    }
 }
