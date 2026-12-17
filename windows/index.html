@@ -1,16 +1,20 @@
 <!doctype html>
 <html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Alocal</title><link rel="stylesheet" href="/style.css">
-<body><aside><h1>Alocal <small>v__ALOCAL_VERSION__</small></h1><small>LFM3-1.7B　/　Pi</small><button id="fresh">＋ 新しい会話</button><nav></nav><button id="exit">終了</button></aside>
+<body><aside><h1>Alocal <small>v__ALOCAL_VERSION__</small></h1><small>LFM3-1.7B　/　Pi</small><button id="fresh">＋ 新しい会話</button><button id="manage">エージェント</button><nav></nav><button id="exit">終了</button></aside>
 <main><header><strong id="status">起動中</strong><button id="profile">エージェント設定</button></header>
 <section></section><footer>
 <textarea id="input" rows="3" placeholder="メッセージを入力" maxlength="24000"></textarea>
 <div><label><input type="checkbox" id="web">Web 検索</label><label><input type="checkbox" id="terminal">PowerShell（毎回確認）</label>
 <button id="submit" disabled>送信 ↵</button></div><small>Shift + Enter で改行　·　Web 検索オン時は検索語を外部に送信します</small>
 </footer></main>
-<dialog><form method="dialog"><h2>この会話のエージェント</h2>
+<dialog id="library"><div><h2>エージェント</h2><button id="fromChat">今の会話から作成</button><button id="create">＋ 新規作成</button></div>
+<input type="search" id="filter" placeholder="名前で検索" aria-label="名前で検索"><div id="cards"></div>
+<div><small>このPCに保存します。機密情報は入力しないでください。</small><button id="close">閉じる</button></div></dialog>
+<dialog id="editor"><form method="dialog"><h2 id="title">この会話の指示</h2>
+<label id="nameLabel">名前<input id="name" maxlength="40" placeholder="例　文章校正"></label>
 <label>システムプロンプト<textarea id="prompt" maxlength="3000" rows="6" placeholder="役割・目的・回答形式を指定"></textarea></label>
 <label><input type="checkbox" id="enabled">自律実行</label>
 <label>通常チャットの実行手順（1行に1手順、最大5行）<textarea id="steps" rows="5" maxlength="1000" placeholder="空欄の場合は Pi が判断します"></textarea></label>
-<div><button value="cancel">キャンセル</button><button value="ok">適用</button></div></form></dialog>
+<div><button value="cancel">キャンセル</button><button id="apply" value="ok">適用</button></div></form></dialog>
 <script type="module" src="/app.js"></script></body></html>

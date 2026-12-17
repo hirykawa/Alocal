@@ -29,6 +29,29 @@ import SwiftUI
         precondition(!session.profile.configured && session.recent.count==1)
         session.switchTo(saved)
         precondition(session.profile==saved.profile && session.profile.count==2)
+        let domain=UUID().uuidString
+        let defaults=UserDefaults(suiteName:domain)!
+        defer{defaults.removePersistentDomain(forName:domain)}
+        defaults.set(Data(#"{"enabled":false,"prompt":"original","steps":""}"#.utf8),forKey:"agentTemplate")
+        let library=AgentLibrary(defaults:defaults)
+        precondition(library.items.count==1 && library.items[0].profile.prompt=="original")
+        let first=library.items[0]
+        var second=first.copy()
+        second.profile.prompt="other"
+        precondition(library.save(second) && !library.save(SavedAgent(name:second.name)))
+        session.startAgent(first)
+        let thread=session.current
+        session.startAgent(second)
+        second.profile.prompt="changed"
+        precondition(library.save(second))
+        precondition(session.profile.prompt=="other" && session.threadID != thread.id)
+        session.switchTo(thread)
+        precondition(session.profile.name==first.name && session.profile.prompt=="original")
+        library.remove(first)
+        precondition(AgentLibrary(defaults:defaults).items==[second])
+        library.remove(second)
+        precondition(AgentLibrary(defaults:defaults).items.isEmpty)
+        print("Agent migration, duplicate, isolation, edit, persistence and delete OK")
         print("Composer return, newline, marked text, focus and modifiers OK")
     }
 }

@@ -13,7 +13,7 @@ mkdir -p "$bin" "$res/Licenses"
 cp Info.plist "$app/Contents/"
 swift Icon.swift
 iconutil -c icns .build/Alocal.iconset -o "$res/Alocal.icns"
-swiftc -parse-as-library -O -target arm64-apple-macos14.0 Alocal.swift Settings.swift Markdown.swift Workspace.swift Memory.swift Updates.swift Panels.swift Preview.swift ActivityLog.swift BrowserActions.swift Research.swift -o "$bin/Alocal"
+swiftc -parse-as-library -O -target arm64-apple-macos14.0 Alocal.swift Settings.swift Markdown.swift Workspace.swift Agents.swift Memory.swift Updates.swift Panels.swift Preview.swift ActivityLog.swift BrowserActions.swift Research.swift -o "$bin/Alocal"
 cp .build/bin/node .build/build/bin/llama-server "$bin/"
 cp .build/agent.mjs "$res/"
 cp LICENSE "$res/Licenses/Alocal.txt"

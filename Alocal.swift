@@ -42,6 +42,8 @@ final class Delegate:NSObject,NSApplicationDelegate {
     let log=ActivityLog(directory:storage.appendingPathComponent("Logs"))
     @Published var profile=AgentProfile()
     @Published var showAgent=false
+    @Published var showLibrary=false
+    let library=AgentLibrary()
     @Published var showLog=false
     var planning:(String,URL?)?
     var plannedAction:BrowserIntent?
@@ -342,6 +344,7 @@ struct Content:View {
         }.frame(minWidth:!s.panel.isEmpty ? 880:(s.sidebar ? 720:540),minHeight:480).tint(accent)
         .onAppear{s.start()}.onChange(of:s.phase){_,value in if value=="ready"{typing=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in s.close()}
+        .sheet(isPresented:$s.showLibrary){AgentManager(s:s,library:s.library)}
         .sheet(isPresented:$s.showAgent){AgentSheet(s:s,value:s.profile)}
         .sheet(isPresented:$s.showLog){LogPanel(log:s.log)}
         .sheet(isPresented:$s.showSettings){PreferencesView(s:s,value:s.settings,tab:s.settingsTab)}
@@ -418,8 +421,9 @@ struct Content:View {
             VStack(alignment:.leading,spacing:10){
                 HStack{
                     Button{s.showAgent=true}label:{
-                        Label(s.profile.enabled ? "エージェント ON":s.profile.prompt.isEmpty ? "エージェント":"会話の指示を設定済み",systemImage:"slider.horizontal.3")
+                        Label(s.profile.name ?? (s.profile.enabled ? "エージェント ON":s.profile.prompt.isEmpty ? "会話の指示":"会話の指示を設定済み"),systemImage:"slider.horizontal.3").lineLimit(1)
                     }.buttonStyle(.plain).foregroundStyle(s.profile.configured ? accent:Color.secondary).disabled(s.busy)
+                    Button("エージェント一覧"){s.showLibrary=true}.buttonStyle(.link).disabled(s.busy).fixedSize()
                     if s.profile.enabled {
                         Text(s.mode.isEmpty && s.panel != "browser" ? (s.profile.count>0 ? "送信ごとに \(s.profile.count) 手順":"自動"):"手順は通常チャットのみ").foregroundStyle(.secondary)
                         Spacer()

@@ -18,7 +18,15 @@ try{
  post=async body=>{
    const r=await fetch(origin+'/action',{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+hash.slice(1)},body:JSON.stringify(body)})
    assert.equal(r.status,200)
+   if(r.headers.get('Content-Type')==='application/json')return r.json()
  }
+ const name=crypto.randomUUID()
+ const saved=await post({action:'saveAgent',name,prompt:'Answer briefly.',enabled:true,steps:''})
+ const record=saved.find(item=>item.name===name)
+ assert.ok(record)
+ assert.deepEqual((await post({action:'listAgents'})).find(a=>a.id===record.id),record)
+ assert.ok(!(await post({action:'deleteAgent',id:record.id})).some(a=>a.id===record.id))
+ console.log('Agent creation, retrieval and deletion passed')
  const stream=await fetch(origin+'/events/'+hash.slice(1))
  const lines=createInterface({input:Readable.fromWeb(stream.body)})
  let answer='',done=false

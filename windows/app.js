@@ -7,8 +7,8 @@ function status(text){$('#status').textContent=text}
 function refresh(){
  submit.disabled=!ready
  submit.textContent=busy?'停止':'送信 ↵'
- for(const el of document.querySelectorAll('nav button,#profile,#fresh,#terminal,#web'))el.disabled=busy
- $('#profile').textContent=current.enabled?'エージェント ON':current.prompt?'指示を設定済み':'エージェント設定'
+ for(const el of document.querySelectorAll('nav button,#manage,#profile,#fresh,#terminal,#web'))el.disabled=busy
+ $('#profile').textContent=current.name || (current.enabled?'エージェント ON':current.prompt?'指示を設定済み':'会話の指示')
 }
 function select(thread){
  if(busy)return
@@ -23,9 +23,10 @@ function select(thread){
  input.focus()
  refresh()
 }
-function fresh(){
+function fresh(agent){
  const thread={id:crypto.randomUUID(),button:document.createElement('button'),view:document.createElement('article'),prompt:'',steps:'',enabled:false,web:false,terminal:false,draft:''}
- thread.button.textContent='新しい会話'
+ if(agent)Object.assign(thread,{name:agent.name,prompt:agent.prompt,enabled:agent.enabled,steps:agent.steps})
+ thread.button.textContent=thread.name||'新しい会話'
  thread.button.onclick=()=>select(thread)
  threads.push(thread)
  $('nav').prepend(thread.button)
@@ -42,20 +43,21 @@ function add(text,style=''){
 async function post(body){
  const r=await fetch('/action',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)})
  if(!r.ok)throw Error('送信できませんでした。')
+ if(r.headers.get('Content-Type')==='application/json')return r.json()
 }
 async function ask(){
  if(!ready)return
  if(busy){await post({action:'stop'});return}
  const text=input.value.trim()
  if(!text)return
- if(!current.view.childElementCount)current.button.textContent=text.slice(0,32)
+ if(!current.view.childElementCount)current.button.textContent=(current.name?current.name+' · ':'')+text.slice(0,32)
  busy=true;reply=null;refresh()
  add(text,'user');input.value=''
  const {id,prompt,enabled,steps}=current
  try{await post({action:'prompt',session:id,text,prompt,enabled,steps,web:$('#web').checked,terminal:$('#terminal').checked})}
  catch{busy=false;refresh();input.value=text;add('送信できませんでした。')}
 }
-$('#fresh').onclick=fresh
+$('#fresh').onclick=()=>fresh()
 $('#exit').onclick=async()=>{
  if(!confirm('会話を終了しますか？ この画面の履歴は消えます。'))return
  events.close()
@@ -69,15 +71,74 @@ input.onkeydown=e=>{
    if(!busy&&!e.repeat)ask()
  }
 }
-$('#profile').onclick=()=>{
- $('#prompt').value=current.prompt;$('#enabled').checked=current.enabled;$('#steps').value=current.steps
- $('dialog').showModal()
+const library=$('#library'),editor=$('#editor')
+let items=[],editing
+function render(){
+ const cards=$('#cards')
+ cards.replaceChildren()
+ for(const agent of items){
+   if(!agent.name.toLowerCase().includes($('#filter').value.trim().toLowerCase()))continue
+   const card=document.createElement('article')
+   function part(tag,text,action){
+     const element=document.createElement(tag)
+     element.textContent=text
+     if(action)element.onclick=action
+     card.append(element)
+   }
+   part('strong',agent.name)
+   part('small',agent.enabled?'自律実行':'指示のみ')
+   part('p',agent.prompt||'システムプロンプト未設定')
+   part('button','編集',()=>edit(agent))
+   part('button','複製',()=>edit({...agent,id:null,name:agent.name.slice(0,34)+' のコピー'}))
+   part('button','削除',async()=>{
+     if(!confirm('「'+agent.name+'」を削除しますか？ 開始済みの会話には影響しません。'))return
+     try{items=await post({action:'deleteAgent',id:agent.id});render()}catch{alert('削除できませんでした。')}
+   })
+   part('button','会話を開始',()=>{library.close();fresh(agent)})
+   cards.append(card)
+ }
+ if(!cards.childElementCount)cards.textContent=items.length?'一致する名前がありません。':'「新規作成」で最初のエージェントを作成しましょう。'
 }
-$('form').onsubmit=e=>{
- if(e.submitter.value!=='ok')return
- const steps=$('#steps').value
- if(steps.split('\n').filter(s=>s.trim()).length>5){e.preventDefault();alert('手順は5行までです。');return}
- Object.assign(current,{prompt:$('#prompt').value,enabled:$('#enabled').checked,steps})
+$('#manage').onclick=async()=>{
+ try{
+   items=await post({action:'listAgents'})
+   $('#filter').value=''
+   render()
+   library.showModal()
+ }catch{alert('エージェントを読み込めませんでした。')}
+}
+$('#filter').oninput=render
+$('#close').onclick=()=>library.close()
+$('#create').onclick=()=>edit({name:'',enabled:true,prompt:'',steps:''})
+$('#fromChat').onclick=()=>edit({...current,id:null,name:''})
+$('#profile').onclick=()=>edit(null)
+function edit(agent){
+ editing=agent
+ const data=agent||current
+ $('#title').textContent=agent?(agent.id?'エージェントを編集':'新しいエージェント'):'この会話の指示'
+ $('#nameLabel').hidden=!agent
+ $('#name').value=data.name||''
+ $('#prompt').value=data.prompt;$('#enabled').checked=data.enabled;$('#steps').value=data.steps
+ $('#apply').textContent=agent?'保存':'適用'
+ editor.showModal()
+}
+$('form').onsubmit=async e=>{
+ e.preventDefault()
+ if(e.submitter?.value!=='ok'){editor.close();return}
+ const data={prompt:$('#prompt').value,enabled:$('#enabled').checked,steps:$('#steps').value}
+ if(data.steps.split('\n').filter(s=>s.trim()).length>5){alert('手順は5行までです。');return}
+ if(editing){
+   const name=$('#name').value.trim()
+   if(!name||items.some(a=>a.id!==editing.id && a.name.toLowerCase()===name.toLowerCase())){alert('未使用の名前を入力してください。');return}
+   $('#apply').disabled=true
+   try{
+     items=await post({action:'saveAgent',id:editing.id,name,...data})
+     $('#filter').value=''
+     render()
+   }catch{alert('保存できませんでした。');return}
+   finally{$('#apply').disabled=false}
+ }else Object.assign(current,data)
+ editor.close()
  refresh()
 }
 fresh()

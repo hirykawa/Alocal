@@ -1,3 +1,4 @@
+import {agents} from './library.mjs'
 import {createServer} from 'node:http'
 import {randomBytes,createHash} from 'node:crypto'
 import {createReadStream,createWriteStream,readFileSync,mkdirSync,existsSync,renameSync,rmSync} from 'node:fs'
@@ -74,6 +75,12 @@ const server=createServer(async(req,res)=>{
    for await(const chunk of req){raw+=chunk;if(raw.length>100000)return fail()}
    const d=JSON.parse(raw)
    if(d.action==='exit'){res.end();shutdown();return}
+   if(['listAgents','saveAgent','deleteAgent'].includes(d.action)){
+     const items=agents(storage,d)
+     res.setHeader('Content-Type','application/json')
+     res.end(JSON.stringify(items))
+     return
+   }
    if(!ready)return fail()
    if(d.action==='approve' && approval){approval=false;write({action:'approve',ok:d.ok===true})}
    else if(d.action==='stop' && busy)write({action:'stop'})
