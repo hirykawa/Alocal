@@ -110,38 +110,11 @@ struct BrowserPanel:View {
     }
 }
 
-// A separate nonpersistent renderer. Never give a generated document browser privileges.
-struct LocalPreview:NSViewRepresentable {
-    let source:String
-    final class Guard:NSObject,WKNavigationDelegate {
-        var rendered:String?
-        func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping (WKNavigationActionPolicy)->Void){
-            decisionHandler(action.request.url?.absoluteString=="about:blank" && action.navigationType == .other ? .allow:.cancel)
-        }
-    }
-    func makeCoordinator()->Guard {Guard()}
-    func makeNSView(context:Context)->WKWebView {
-        let config=WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        config.defaultWebpagePreferences.allowsContentJavaScript=false
-        let view=WKWebView(frame:.zero,configuration:config)
-        view.navigationDelegate=context.coordinator
-        return view
-    }
-    func updateNSView(_ view:WKWebView,context:Context){
-        guard context.coordinator.rendered != source else{return}
-        context.coordinator.rendered=source
-        let policy="""
-        <!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'"><meta http-equiv="x-dns-prefetch-control" content="off">
-        <style>body{font:16px system-ui;padding:12px;overflow-wrap:anywhere}svg,img{max-width:100%}</style>
-        """
-        view.loadHTMLString(policy+source,baseURL:nil)
-    }
-}
-
 struct ArtifactPanel:View {
     @ObservedObject var s:Session
     @ViewState var editing=false
+    @ViewState private var javascript=true
+    @ViewState private var revision=0
     var body:some View {
         VStack(spacing:10){
             HStack {
@@ -164,10 +137,18 @@ struct ArtifactPanel:View {
             }else if s.format=="md"{
                 ScrollView{MarkdownAnswer(source:s.artifact).padding(18)}.environment(\.openURL,OpenURLAction{_ in .discarded})
             }else{
-                LocalPreview(source:s.artifact)
+                LocalPreview(source:s.artifact,javascript:javascript).id("\(javascript)-\(revision)")
             }
-            Text("ローカルプレビュー · 外部通信とスクリプトは無効です。編集内容は閉じる前に保存してください。")
-                .font(.caption).foregroundStyle(.secondary).padding(10)
+            if s.format != "md" {
+                HStack {
+                    Toggle("JavaScript",isOn:$javascript).toggleStyle(.switch).controlSize(.small)
+                    Spacer()
+                    Text("ローカル実行").foregroundStyle(.secondary)
+                    Button{revision+=1}label:{Label("再実行",systemImage:"arrow.clockwise")}.disabled(editing)
+                }.font(.callout).padding(.horizontal,12)
+            }
+            Text("編集内容は閉じる前に保存してください。")
+                .font(.caption).foregroundStyle(.secondary).padding(.bottom,10)
         }
     }
 }
