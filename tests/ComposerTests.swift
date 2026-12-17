@@ -22,6 +22,13 @@ import SwiftUI
         precondition(press(.numericPad,key:76) && count==2)
         handler.focused=false
         precondition(!press() && count==2)
+        let session=Session()
+        session.profile=AgentProfile(enabled:true,prompt:"最初の会話",steps:"確認\n報告")
+        let saved=session.current
+        session.newChat()
+        precondition(!session.profile.configured && session.recent.count==1)
+        session.switchTo(saved)
+        precondition(session.profile==saved.profile && session.profile.count==2)
         print("Composer return, newline, marked text, focus and modifiers OK")
     }
 }

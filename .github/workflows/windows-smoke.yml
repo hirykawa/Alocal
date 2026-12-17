@@ -1,0 +1,36 @@
+name: Test Windows package
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        required: true
+        type: string
+      sha256:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download and verify package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DIGEST: ${{ inputs.sha256 }}
+        run: |
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Bad version' }
+          $archive = "Alocal-$env:VERSION-Windows-x64.zip"
+          gh release download "v$env:VERSION" -p $archive
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne $env:DIGEST) { throw 'Package verification failed' }
+          Expand-Archive $archive -DestinationPath test
+      - name: Test Windows runtime, model download and local API
+        run: |
+          test/Alocal/llama-server.exe --version
+          if ($LASTEXITCODE) { throw 'Runtime failed' }
+          test/Alocal/node.exe tests/windows-smoke.mjs test/Alocal

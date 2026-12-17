@@ -6,18 +6,19 @@ struct ThreadState: Identifiable {
     var draft:String
     var folder:URL?
     var limit:String?
+    var profile=AgentProfile()
     var title:String { String((lines.first?.message ?? (draft.isEmpty ? "新しい会話":draft)).prefix(60)).replacingOccurrences(of:"\n",with:" ") }
 }
 
 extension Session {
-    var current:ThreadState {ThreadState(id:threadID,lines:lines,draft:draft,folder:folder,limit:limitMessage)}
+    var current:ThreadState {ThreadState(id:threadID,lines:lines,draft:draft,folder:folder,limit:limitMessage,profile:profile)}
     func switchTo(_ target:ThreadState){
         guard !busy,target.id != threadID else{return}
         recent.removeAll{$0.id==target.id}
-        if !lines.isEmpty || !draft.isEmpty {recent.insert(current,at:0)}
+        if !lines.isEmpty || !draft.isEmpty || profile.configured {recent.insert(current,at:0)}
         panel="";mode="";browser=Browser();observeBrowser();artifact="";activeMode=""
         threadID=target.id;lines=target.lines;draft=target.draft
-        folder=target.folder;limitMessage=target.limit
+        folder=target.folder;limitMessage=target.limit;profile=target.profile
     }
     func newChat(in location:URL?=nil,keepDraft:Bool=false){
         let input=keepDraft ? draft:""
@@ -137,4 +138,59 @@ struct ConversationLine:View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(line.message,forType:.string)
     }
+}
+
+struct AgentProfile:Codable,Equatable {
+    var enabled=false
+    var prompt=""
+    var steps=""
+    var count:Int {steps.split(whereSeparator:{$0.isNewline}).filter{!$0.trimmingCharacters(in:.whitespaces).isEmpty}.count}
+    var configured:Bool {enabled || !prompt.isEmpty || count>0}
+}
+
+struct AgentSheet:View {
+    @ObservedObject var s:Session
+    @ViewState var value:AgentProfile
+    @Environment(\.dismiss) var dismiss
+    @AppStorage("agentTemplate") private var template=Data()
+    var body:some View{
+        VStack(alignment:.leading,spacing:12){
+            HStack{
+                Text("この会話のエージェント").font(.title2.bold())
+                Spacer()
+                Toggle("自律実行",isOn:$value.enabled).toggleStyle(.switch)
+            }
+            Text("システムプロンプト").bold()
+            Text("共通設定に加えて、この会話の役割・目的・回答形式を指示できます。自律実行がオフでも適用されます。").foregroundStyle(.secondary)
+            TextEditor(text:$value.prompt).font(.body).padding(6).frame(height:108)
+                .overlay(RoundedRectangle(cornerRadius:8).stroke(.quaternary)).accessibilityLabel("この会話のシステムプロンプト")
+            HStack{
+                Text("実行手順").bold()
+                Spacer()
+                Text("1行に1手順 · "+String(value.count)+" / 5").foregroundStyle(value.count>5 ? Color.red:Color.secondary)
+            }
+            TextEditor(text:$value.steps).font(.body).padding(6).frame(height:86)
+                .overlay(RoundedRectangle(cornerRadius:8).stroke(.quaternary)).accessibilityLabel("実行手順")
+            Text("自律実行中は通常チャットの送信ごとに上から順に実行します。手順が空なら Pi が進め方を判断します。ツールは既存の確認設定に従い、最大8回まで使います。").font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Menu("例を挿入"){
+                    Button("Mac の環境を調査"){
+                        value=AgentProfile(enabled:true,prompt:"Macの調査担当です。コマンドの実測結果を日本語で簡潔に報告してください。",steps:"terminalで sw_vers を実行し、OSを確認する。\nterminalで uname -m を実行し、OSとCPUアーキテクチャを報告する。")
+                    }
+                    Button("文章の校正"){value=AgentProfile(enabled:true,prompt:"日本語の編集者です。意図や事実を変えずに読みやすく整えます。",steps:"曖昧な表現と誤字を確認し、修正案を作る。\n元の文と比較し、意味を変えていないことを確認して修正文だけを返す。")}
+                }.fixedSize()
+                Menu("テンプレート"){
+                    Button("このMacに上書き保存"){template=(try? JSONEncoder().encode(value)) ?? Data()}.disabled(invalid)
+                    Button("読み込む"){if let saved=try? JSONDecoder().decode(AgentProfile.self,from:template){value=saved}}.disabled(template.isEmpty)
+                    Button("保存した設定を削除",role:.destructive){template=Data()}.disabled(template.isEmpty)
+                }.fixedSize()
+                Button("解除"){value=AgentProfile()}
+                Spacer()
+                Button("キャンセル"){dismiss()}.keyboardShortcut(.cancelAction)
+                Button("適用"){s.profile=value;dismiss()}.buttonStyle(.borderedProminent).disabled(invalid)
+            }
+            if invalid {Text("プロンプトは3,000文字以内、手順は合計1,000文字以内で5行までです。").foregroundStyle(.red)}
+        }.padding(22).frame(width:570)
+    }
+    var invalid:Bool {value.count>5 || value.prompt.count>3000 || value.steps.count>1000}
 }

@@ -40,6 +40,8 @@ final class Delegate:NSObject,NSApplicationDelegate {
     @Published var artifact=""
     @Published var format="md"
     let log=ActivityLog(directory:storage.appendingPathComponent("Logs"))
+    @Published var profile=AgentProfile()
+    @Published var showAgent=false
     @Published var showLog=false
     var planning:(String,URL?)?
     var plannedAction:BrowserIntent?
@@ -180,7 +182,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
             case "activity":
                 if lines.last?.who != "操作" {lines.append(Line(who:"操作",message:""))}
                 lines[lines.count-1].actions.append(text)
-            case "error":lines.append(Line(who:"エラー",message:text+"\n会話の文脈をリセットしました。"))
+            case "error":lines.append(Line(who:"エラー",message:text))
             case "fatal":failure(text)
             case "done":
                 reading?.cancel();reading=nil
@@ -208,7 +210,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
     }
     func send(_ body:[String:Any]){
         guard process?.isRunning==true,let input else{return}
-        do{try input.write(contentsOf:JSONSerialization.data(withJSONObject:body.merging(["session":threadID.uuidString]){a,_ in a})+Data([10]))}
+        do{try input.write(contentsOf:JSONSerialization.data(withJSONObject:body.merging(["session":threadID.uuidString,"profile":profile.dictionary]){a,_ in a})+Data([10]))}
         catch{failure(error.localizedDescription)}
     }
     func ask(){
@@ -338,6 +340,7 @@ struct Content:View {
         }.frame(minWidth:!s.panel.isEmpty ? 880:(s.sidebar ? 720:540),minHeight:480).tint(accent)
         .onAppear{s.start()}.onChange(of:s.phase){_,value in if value=="ready"{typing=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in s.close()}
+        .sheet(isPresented:$s.showAgent){AgentSheet(s:s,value:s.profile)}
         .sheet(isPresented:$s.showLog){LogPanel(log:s.log)}
         .sheet(isPresented:$s.showSettings){PreferencesView(s:s,value:s.settings,tab:s.settingsTab)}
         .sheet(isPresented:Binding(get:{s.approval != nil},set:{if !$0 && s.approval != nil{s.decide(false)}})){
@@ -411,6 +414,16 @@ struct Content:View {
                 }.padding(.horizontal,22).padding(.top,10)
             }
             VStack(alignment:.leading,spacing:10){
+                HStack{
+                    Button{s.showAgent=true}label:{
+                        Label(s.profile.enabled ? "エージェント ON":s.profile.prompt.isEmpty ? "エージェント":"会話の指示を設定済み",systemImage:"slider.horizontal.3")
+                    }.buttonStyle(.plain).foregroundStyle(s.profile.configured ? accent:Color.secondary).disabled(s.busy)
+                    if s.profile.enabled {
+                        Text(s.mode.isEmpty && s.panel != "browser" ? (s.profile.count>0 ? "送信ごとに \(s.profile.count) 手順":"自動"):"手順は通常チャットのみ").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("オフ"){s.profile.enabled=false}.disabled(s.busy)
+                    }
+                }.font(.caption)
                 if s.mode=="web" {
                     Text("Web検索オン · 送信する検索語は外部サービスに渡ります").font(.caption).foregroundStyle(.secondary)
                 }else if s.mode=="artifact" {

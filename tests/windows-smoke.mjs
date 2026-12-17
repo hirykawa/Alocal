@@ -1,0 +1,39 @@
+import {spawn} from 'node:child_process'
+import {createInterface} from 'node:readline'
+import {Readable} from 'node:stream'
+import assert from 'node:assert/strict'
+import path from 'node:path'
+
+const root=path.resolve(process.argv[2])
+const app=spawn(process.execPath,[path.join(root,'start.mjs'),'--headless'],{stdio:['ignore','pipe','inherit']})
+const timeout=setTimeout(()=>{app.kill();process.exit(1)},480000)
+let post
+try{
+ const output=createInterface({input:app.stdout})
+ let address
+ for await(const line of output)if(line.startsWith('http://127.0.0.1:')){address=new URL(line);break}
+ const {origin,hash}=address
+ for(const asset of ['/','/style.css','/app.js'])assert.equal((await fetch(origin+asset)).status,200)
+ assert.equal((await fetch(origin+'/action',{method:'POST'})).status,403)
+ post=async body=>{
+   const r=await fetch(origin+'/action',{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+hash.slice(1)},body:JSON.stringify(body)})
+   assert.equal(r.status,200)
+ }
+ const stream=await fetch(origin+'/events/'+hash.slice(1))
+ const lines=createInterface({input:Readable.fromWeb(stream.body)})
+ let answer='',done=false
+ for await(const line of lines){
+   if(!line.startsWith('data: '))continue
+   const {type,text}=JSON.parse(line.slice(6))
+   if(type==='fatal'||type==='error')throw Error(text)
+   if(type==='ready')await post({action:'prompt',session:crypto.randomUUID(),text:'1+1=? Answer with a number.',enabled:true,prompt:'Answer briefly.'})
+   if(type==='text')answer+=text
+   if(type==='done'){done=true;break}
+ }
+ assert.ok(done && answer.trim())
+ console.log('Local UI, authorization and model response passed:',answer.slice(0,80))
+}finally{
+ clearTimeout(timeout)
+ if(post)await post({action:'exit'}).catch(()=>app.kill())
+ else app.kill()
+}

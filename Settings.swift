@@ -140,14 +140,16 @@ struct PreferencesView:View {
             }
             Divider()
             HStack {
-                Text("変更を保存すると、新しい会話が始まります。").font(.callout).foregroundStyle(.secondary)
+                Text("プロンプトだけの変更は、今の会話に反映されます。").font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("キャンセル"){dismiss()}.keyboardShortcut(.cancelAction)
                 Button("保存"){
                     if value != s.settings {
+                        var previous=s.settings
+                        previous.prompt=value.prompt
                         value.save()
                         s.settings=value
-                        s.newChat(in:s.folder,keepDraft:true)
+                        if previous != value {s.newChat(in:s.folder,keepDraft:true)}
                     }
                     dismiss()
                 }.buttonStyle(.borderedProminent).disabled(value.prompt.count>3000)

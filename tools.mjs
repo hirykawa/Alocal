@@ -36,7 +36,7 @@ function transportFor(c, signal) {
 }
 async function withClient(c,signal,fn) {
   const timeout=timed(signal)
-  const client=new Client({name:'Alocal',version:'0.9.1'})
+  const client=new Client({name:'Alocal',version:'0.10.0'})
   const transport=transportFor(c,timeout)
   const opts={signal:timeout,timeout:30000}
   try {
@@ -71,9 +71,10 @@ export function dateText(now=new Date(),zone=Intl.DateTimeFormat().resolvedOptio
 const result=text=>({content:[{type:'text',text}],details:{}})
 export const clockTool={
   name:'current_datetime',label:'現在日時',
-  description:'Read the actual current date, weekday, time and time zone from the Mac. 今日の日付・曜日・今の時刻を取得。毎回最新の値を使う。',
+  description:'Read the actual current date, weekday, time and time zone from the local computer. 今日の日付・曜日・今の時刻を取得。毎回最新の値を使う。',
   parameters:{type:'object',properties:{},additionalProperties:false},
   execute:async()=>{
+    if(process.platform==='win32')return result(dateText())
     const seconds=execFileSync('/bin/date',['+%s'],{encoding:'utf8',timeout:2000})
     return result(dateText(new Date(Number(seconds.trim())*1000)))
   }
@@ -133,7 +134,7 @@ export function preview(c,args){
 export function terminalTool(folder,approved) {
   return {
     name:'terminal',label:'ターミナル',
-    description:'Run one macOS zsh command under the user’s approval rules. Returns stdout, stderr and exit code. Inspect this Mac (sw_vers, df -h /, pwd) or retrieve public live data with curl over HTTPS (e.g. weather via wttr.in). Non-interactive only.',
+    description:process.platform==='win32'?'Run a Windows PowerShell command with confirmation.':'Run one macOS zsh command under the user’s approval rules. Returns stdout, stderr and exit code. Inspect this Mac (sw_vers, df -h /, pwd) or retrieve public live data with curl over HTTPS (e.g. weather via wttr.in). Non-interactive only.',
     parameters:{type:'object',properties:{command:{type:'string',minLength:1,maxLength:4096}},required:['command'],additionalProperties:false},
     execute:async(id,{command},signal)=>{
       const output=await runCommand(command,folder,signal,30000,approved)
@@ -153,16 +154,22 @@ export function runCommand(command,folder,signal,timeout=30000,approved=[]) {
   checkCommand(command)
   signal?.throwIfAborted()
   return new Promise((ok,fail)=>{
-    const [file,...argv]=automaticCommand(command,approved) ?? ['/bin/zsh','-f','-c',command]
+    const win=process.platform==='win32'
+    const root=process.env.SystemRoot||'C:\\Windows'
+    const system=path.join(root,'System32')
+    const [file,...argv]=win?[path.join(system,'WindowsPowerShell','v1.0','powershell.exe'),'-NoProfile','-NonInteractive','-Command','[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+command]:automaticCommand(command,approved) ?? ['/bin/zsh','-f','-c',command]
     const child=spawn(file,argv,{
-      cwd:terminalDir(folder),detached:true,stdio:['ignore','pipe','pipe'],
-      env:{PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',LANG:'en_US.UTF-8',HOME:os.homedir(),USER:os.userInfo().username}
+      cwd:terminalDir(folder),detached:!win,windowsHide:true,stdio:['ignore','pipe','pipe'],
+      env:win?{SystemRoot:root,PATH:system,USERPROFILE:os.homedir(),TEMP:os.tmpdir(),TMP:os.tmpdir()}:{PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',LANG:'en_US.UTF-8',HOME:os.homedir(),USER:os.userInfo().username}
     })
     let stdout='',stderr='',reason=''
     function stop(why){
       if(reason || !child.pid)return
       reason=why
-      try{process.kill(-child.pid,'SIGKILL')}catch{}
+      try{
+        if(win && child.pid)execFileSync(path.join(system,'taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{windowsHide:true,timeout:3000})
+        else process.kill(-child.pid,'SIGKILL')
+      }catch{child.kill()}
     }
     const abort=()=>stop('中止')
     const timer=setTimeout(()=>stop('タイムアウト'),timeout)
