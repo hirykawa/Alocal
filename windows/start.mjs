@@ -87,7 +87,7 @@ const server=createServer(async(req,res)=>{
    else if(d.action==='prompt' && !busy && typeof d.text==='string' && d.text.trim() && /^[a-f0-9-]{36}$/.test(d.session)){
      busy=true
      write({action:'prompt',session:d.session,text:d.text,mode:d.web?'web':'',settings:{terminal:d.terminal===true},
-       profile:{enabled:d.enabled===true,prompt:String(d.prompt||'').slice(0,3000),steps:String(d.steps||'').slice(0,1000)}})
+       profile:{transform:typeof d.transform==='string'?d.transform:undefined,enabled:d.enabled===true,prompt:String(d.prompt||'').slice(0,3000),steps:String(d.steps||'').slice(0,1000)}})
    }else return fail()
    res.end()
  }catch{fail()}

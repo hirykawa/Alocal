@@ -201,7 +201,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
                 afterSearch=nil
                 if !sources.isEmpty {log.add(threadID,"参照先",sources.map{$0.title}.joined(separator:" / "))}
                 if lines.last?.who=="Pi" {
-                    log.add(threadID,"回答",String(lines.last!.message.prefix(350)))
+                    if profile.transform==nil {log.add(threadID,"回答",String(lines.last!.message.prefix(350)))}
                     if !sources.isEmpty {lines[lines.count-1].references=sources}
                     if activeMode=="artifact" && limitMessage==nil {preview(lines.last!.message);mode=""}
                 }
@@ -218,6 +218,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
     func ask(){
         let text=draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !busy,!text.isEmpty,phase=="ready" else{return}
+        if profile.transform != nil {submit(text,mode:"");return}
         if mode != "artifact",let intent=BrowserIntent.parse(text,active:panel=="browser",hasResults:!lastResults.isEmpty){
             if intent == .question,panel=="browser",browser.loaded,
                text.range(of:"押す|押し|選ん|選択|タップ|クリック|進め|戻り|戻し|入力|打って|打ち込|検索|移動|下げて|上げて|飛んで|開きたい|スクロール",options:.regularExpression) != nil {
@@ -229,7 +230,8 @@ final class Delegate:NSObject,NSApplicationDelegate {
     }
     func submit(_ text:String,mode:String,page:String=""){
         guard !busy,phase=="ready" else{return}
-        log.add(threadID,mode.isEmpty ? "依頼":"依頼・"+mode,text)
+        if let kind=profile.transform {log.add(threadID,"ローカル変換",kind)}
+        else {log.add(threadID,mode.isEmpty ? "依頼":"依頼・"+mode,text)}
         if ["navigate","web"].contains(mode){browser.resultPage=nil}
         activeMode=mode;draft="";begin()
         lines.append(Line(who:"あなた",message:text))
@@ -308,14 +310,14 @@ struct Content:View {
     let accent=Color(red:0.05,green:0.47,blue:0.41)
     var body:some View {
         HStack(spacing:0) {
-            if s.sidebar && s.phase=="ready" {Workspace(s:s);Divider()}
+            if s.sidebar && s.phase=="ready" {Workspace(s:s,library:s.library);Divider()}
             VStack(spacing:0){
             HStack(spacing:10){
                 if s.phase=="ready" {
                     Button{if !s.sidebar{s.panel=""};s.sidebar.toggle()}label:{Image(systemName:"sidebar.left")}.help("サイドバー")
                 }
                 if (!s.sidebar && s.panel.isEmpty) || s.phase != "ready" {Text("Alocal").font(.title3.bold())}
-                Text("LFM3-1.7B").foregroundStyle(.secondary)
+                if !s.lines.isEmpty {Text(verbatim:s.profile.name ?? s.current.title).fontWeight(.medium).lineLimit(1).truncationMode(.tail)}
                 Spacer()
                 if s.phase=="ready",let pi=s.process {
                     MemoryIndicator(piPID:pi.processIdentifier,modelPID:s.modelPID)
@@ -325,12 +327,13 @@ struct Content:View {
                 else {Circle().fill(s.phase=="ready" ? accent : Color.secondary).frame(width:7,height:7)}
                 Text(s.phase=="failed" ? "エラー":s.status).font(.callout)
                 Divider().frame(height:16)
-                Button {s.showLog=true} label:{Image(systemName:"clock.arrow.circlepath")}.help("実行ログ")
+                if !s.sidebar {
+                    Button {s.showLog=true} label:{Image(systemName:"clock.arrow.circlepath")}.help("実行ログ")
+                }
                 Button {s.settingsPage(0)} label:{Image(systemName:"gearshape")}.keyboardShortcut(",",modifiers:.command).help("設定").disabled(s.phase != "ready" || s.busy)
                 Button {NSWorkspace.shared.open(resources.appendingPathComponent("Licenses"))} label:{Image(systemName:"info.circle")}.help("ライセンス")
                 Button {s.newChat();typing=true} label:{Image(systemName:"square.and.pencil")}.disabled(s.phase != "ready" || s.busy).help("新しい会話").keyboardShortcut("n")
             }.buttonStyle(.plain).padding(18)
-            Divider()
             UpdateBanner(updates:updates)
             if s.phase=="ready"{chat}else{setup}
             }.frame(minWidth:490)
@@ -342,6 +345,7 @@ struct Content:View {
                 }.frame(minWidth:355,idealWidth:460,maxWidth:740)
             }
         }.frame(minWidth:!s.panel.isEmpty ? 880:(s.sidebar ? 720:540),minHeight:480).tint(accent)
+        .onChange(of:s.threadID){_,_ in typing=true}
         .onAppear{s.start()}.onChange(of:s.phase){_,value in if value=="ready"{typing=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in s.close()}
         .sheet(isPresented:$s.showLibrary){AgentManager(s:s,library:s.library)}
@@ -381,16 +385,15 @@ struct Content:View {
         VStack(spacing:0){
             if s.lines.isEmpty {
                 Spacer()
-                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:70,height:70)
-                Text("何をお手伝いしましょうか？").font(.title2.bold()).padding(.top,12)
-                HStack(spacing:10) {
-                    if s.settings.terminal && s.panel.isEmpty && s.mode.isEmpty {
-                        Button{s.submit("今の日時を教えて",mode:"")}label:{Label("今の日時",systemImage:"clock")}
-                    }
-                    Button{s.choose()}label:{Label("フォルダで作業",systemImage:"folder")}
-                    Button{s.settingsPage(1)}label:{Label("ツールを設定",systemImage:"slider.horizontal.3")}
-                }.controlSize(.large).padding(.top,18)
-                Spacer()
+                HStack(spacing:12){
+                    Image(systemName:"sparkle").foregroundStyle(accent)
+                    Text(verbatim:s.profile.name ?? "何をお手伝いしましょうか？")
+                        .multilineTextAlignment(.center)
+                }.font(.system(size:28,weight:.medium,design:.serif)).padding(.horizontal,20)
+                if let kind=s.profile.transform {
+                    Text(kind=="mask" ? "共有前に個人情報が残っていないか確認してください。":kind=="slack" ? "投稿用の文章を作成します。Slackへの送信は行いません。":"原文を貼り付けて送信してください。")
+                        .foregroundStyle(.secondary).padding(.top,10)
+                }
             } else {
                 ScrollViewReader {proxy in
                     ScrollView {
@@ -419,17 +422,6 @@ struct Content:View {
                 }.padding(.horizontal,22).padding(.top,10)
             }
             VStack(alignment:.leading,spacing:10){
-                HStack{
-                    Button{s.showAgent=true}label:{
-                        Label(s.profile.name ?? (s.profile.enabled ? "エージェント ON":s.profile.prompt.isEmpty ? "会話の指示":"会話の指示を設定済み"),systemImage:"slider.horizontal.3").lineLimit(1)
-                    }.buttonStyle(.plain).foregroundStyle(s.profile.configured ? accent:Color.secondary).disabled(s.busy)
-                    Button("エージェント一覧"){s.showLibrary=true}.buttonStyle(.link).disabled(s.busy).fixedSize()
-                    if s.profile.enabled {
-                        Text(s.mode.isEmpty && s.panel != "browser" ? (s.profile.count>0 ? "送信ごとに \(s.profile.count) 手順":"自動"):"手順は通常チャットのみ").foregroundStyle(.secondary)
-                        Spacer()
-                        Button("オフ"){s.profile.enabled=false}.disabled(s.busy)
-                    }
-                }.font(.caption)
                 if s.mode=="web" {
                     Text("Web検索オン · 送信する検索語は外部サービスに渡ります").font(.caption).foregroundStyle(.secondary)
                 }else if s.mode=="artifact" {
@@ -437,29 +429,64 @@ struct Content:View {
                 }else if let folder=s.folder, s.panel.isEmpty {
                     Label(folder.lastPathComponent,systemImage:"folder").font(.caption).foregroundStyle(.secondary)
                 }
-                TextField(s.panel=="browser" ? "ページへの質問・移動・スクロール":s.mode=="web" ? "検索語を外部の検索サービスに送信":s.mode=="artifact" ? "作りたい成果物を説明":"メッセージを入力",text:$s.draft,axis:.vertical).lineLimit(2...8).textFieldStyle(.plain).font(.system(size:15)).focused($typing)
+                TextField(s.profile.transform != nil ? "変換する文章を貼り付けてください":s.panel=="browser" ? "ページへの質問・移動・スクロール":s.mode=="web" ? "検索語を外部の検索サービスに送信":s.mode=="artifact" ? "作りたい成果物を説明":"メッセージを入力",text:$s.draft,axis:.vertical).lineLimit(2...8).textFieldStyle(.plain).font(.system(size:15)).focused($typing)
                     .background(ComposerReturn(focused:typing){s.ask()})
-                HStack {
-                    Button{s.choose()}label:{Label(s.folder?.lastPathComponent ?? "フォルダを選択",systemImage:"folder").labelStyle(.iconOnly) }.disabled(s.busy).help(s.folder?.path ?? "ファイル操作を使う")
+                HStack(spacing:12) {
+                    Menu {
+                        Button("エージェント一覧"){s.showLibrary=true}
+                        Button("会話の指示"){s.showAgent=true}
+                        if s.profile.transform==nil {
+                            Divider()
+                            Button("フォルダを選択"){s.choose()}
+                            if s.settings.terminal && s.mode.isEmpty && s.panel.isEmpty && s.draft.isEmpty {
+                                Button("今の日時"){s.submit("今の日時を教えて",mode:"")}
+                            }
+                            Button("ツール・連携"){s.settingsPage(1)}
+                        }
+                    } label:{Image(systemName:"plus").font(.title3).frame(width:24,height:24)}
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(s.busy).help("エージェント・ツール")
+                    if s.profile.transform==nil {
                     HStack(spacing:10){
                         Button{s.panel="";s.mode=s.mode=="web" ? "":"web"}label:{
-                            Label("Web",systemImage:"globe").foregroundStyle(s.mode=="web" ? accent:Color.secondary)
+                            Label("Web",systemImage:"globe").labelStyle(.iconOnly).foregroundStyle(s.mode=="web" ? accent:Color.secondary)
                                 .padding(5).background(s.mode=="web" ? accent.opacity(0.16):.clear,in:Capsule())
                         }.help("Web検索を切り替えます。オンの間は入力した検索語を外部に送ります。")
                         Button{s.panel="";s.mode=s.mode=="artifact" ? "":"artifact"}label:{
-                            Label("成果物",systemImage:"doc.richtext").foregroundStyle(s.mode=="artifact" ? accent:Color.secondary)
+                            Label("成果物",systemImage:"doc.richtext").labelStyle(.iconOnly).foregroundStyle(s.mode=="artifact" ? accent:Color.secondary)
                                 .padding(5).background(s.mode=="artifact" ? accent.opacity(0.16):.clear,in:Capsule())
                         }.help("ローカルで HTML を生成")
                         Button{s.mode="";if s.panel=="browser"{s.panel=""}else{s.show("browser")}}label:{
-                            Label("ブラウザ",systemImage:"safari").foregroundStyle(s.panel=="browser" ? accent:Color.secondary)
+                            Label("ブラウザ",systemImage:"safari").labelStyle(.iconOnly).foregroundStyle(s.panel=="browser" ? accent:Color.secondary)
                         }.help("内蔵ブラウザを開く・閉じる")
                     }.buttonStyle(.plain).disabled(s.busy)
                     if s.folder != nil {Button{s.newChat(keepDraft:true)}label:{Image(systemName:"xmark.circle")}.buttonStyle(.plain).disabled(s.busy).help("フォルダを外して新しい会話を開始")}
-                    Spacer()
+                    } else {
+                        Label("ローカル変換",systemImage:"lock").font(.callout).foregroundStyle(.secondary).fixedSize()
+                    }
+                    Spacer(minLength:2)
+                    Button{s.showAgent=true}label:{
+                        Label(s.profile.name ?? (s.profile.enabled ? "自律実行":s.profile.prompt.isEmpty ? "LFM3-1.7B":"指示を設定済み"),systemImage:"slider.horizontal.3").lineLimit(1)
+                    }.buttonStyle(.plain).foregroundStyle(s.profile.configured ? accent:Color.secondary).disabled(s.busy).help("この会話の指示を編集")
                     if s.busy {Button("停止"){if let job=s.browserJob{job.cancel();s.browser.page.stopLoading()}else{s.reading?.cancel();s.send(["action":"stop"])}}}
-                    else {Text("⇧↩ 改行　↩ 送信").font(.caption).fixedSize().help("Shift + Enter で改行").foregroundStyle(.secondary);Button{s.ask();typing=true}label:{Image(systemName:"arrow.up").font(.headline).padding(3)}.buttonStyle(.borderedProminent).keyboardShortcut(.return,modifiers:.command).disabled(s.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).help("Enter で送信、Shift + Enter で改行")}
+                    else {Button{s.ask();typing=true}label:{Image(systemName:"arrow.up").font(.headline).frame(width:30,height:30).background(accent,in:Circle()).foregroundStyle(.white)}.buttonStyle(.plain).keyboardShortcut(.return,modifiers:.command).disabled(s.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).help("Enter で送信、Shift + Enter で改行")}
                 }
-            }.padding(14).background(.background,in:RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(.quaternary)).padding(18)
+            }.padding(16).background(.background,in:RoundedRectangle(cornerRadius:20))
+                .overlay(RoundedRectangle(cornerRadius:20).stroke(typing ? accent.opacity(0.46):Color.secondary.opacity(0.25)))
+                .shadow(color:.black.opacity(0.06),radius:10,y:4).frame(maxWidth:760).padding(20)
+            if s.lines.isEmpty {
+                if s.profile.transform==nil {
+                    HStack(spacing:16){
+                        Button{s.showLibrary=true}label:{Label("エージェント",systemImage:"person.2")}
+                        Button{s.choose()}label:{Label("フォルダで作業",systemImage:"folder")}
+                        Button{s.settingsPage(1)}label:{Label("ツールを設定",systemImage:"slider.horizontal.3")}
+                    }.buttonStyle(.plain).foregroundStyle(.secondary).disabled(s.busy)
+                }
+                Spacer()
+                Spacer().frame(maxHeight:55)
+            }
+            if s.profile.transform=="mask" && !s.lines.isEmpty {
+                Text("マスク漏れがないか、共有前にご確認ください。").font(.caption).foregroundStyle(.secondary).padding(.bottom,10)
+            }
         }
     }
 }

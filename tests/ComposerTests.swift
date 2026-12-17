@@ -34,7 +34,11 @@ import SwiftUI
         defer{defaults.removePersistentDomain(forName:domain)}
         defaults.set(Data(#"{"enabled":false,"prompt":"original","steps":""}"#.utf8),forKey:"agentTemplate")
         let library=AgentLibrary(defaults:defaults)
-        precondition(library.items.count==1 && library.items[0].profile.prompt=="original")
+        precondition(library.items.count==5 && library.items[0].profile.prompt=="original")
+        let presets=Array(library.items.dropFirst())
+        precondition(presets.compactMap{$0.profile.transform}==["mail","mask","summary","slack"])
+        precondition(AgentLibrary(defaults:defaults).items==library.items)
+        for preset in presets {library.remove(preset)}
         let first=library.items[0]
         var second=first.copy()
         second.profile.prompt="other"

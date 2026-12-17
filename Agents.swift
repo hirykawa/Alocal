@@ -4,7 +4,16 @@ struct SavedAgent:Identifiable,Codable,Equatable {
     var id=UUID()
     var name=""
     var profile=AgentProfile(enabled:true)
-    var summary:String {profile.enabled ? (profile.count==0 ? "自動":String(profile.count)+" 手順"):"指示のみ"}
+    var summary:String {profile.transform != nil ? "ローカル変換":profile.enabled ? (profile.count==0 ? "自動":String(profile.count)+" 手順"):"指示のみ"}
+    var icon:String {
+        switch profile.transform {
+        case "mail": return "envelope"
+        case "mask": return "eye.slash"
+        case "summary": return "text.alignleft"
+        case "slack": return "number"
+        default: return "person.crop.circle"
+        }
+    }
     func copy()->SavedAgent {SavedAgent(name:String(name.prefix(34))+" のコピー",profile:profile)}
 }
 
@@ -22,6 +31,27 @@ struct SavedAgent:Identifiable,Codable,Equatable {
                  let old=try? JSONDecoder().decode(AgentProfile.self,from:data){
             if save(SavedAgent(name:"以前のテンプレート",profile:old)){defaults.removeObject(forKey:"agentTemplate")}
         }
+        let marker="installedPresets.v1"
+        guard error.isEmpty,!defaults.bool(forKey:marker) else{return}
+        #if ALOCAL_TEST
+        let file=URL(fileURLWithPath:"windows/presets.json")
+        #else
+        let file=resources.appendingPathComponent("presets.json")
+        #endif
+        do {
+            let presets=try JSONDecoder().decode([SavedAgent].self,from:Data(contentsOf:file))
+            var next=items
+            for var agent in presets where !next.contains(where:{$0.id==agent.id}) {
+                let base=agent.name
+                var suffix=1
+                while next.contains(where:{$0.name.localizedCaseInsensitiveCompare(agent.name) == .orderedSame}){
+                    agent.name=base+"（標準 "+String(suffix)+"）"
+                    suffix+=1
+                }
+                next.append(agent)
+            }
+            if write(next){defaults.set(true,forKey:marker)}
+        } catch {self.error="標準エージェントを読み込めません。"}
     }
     func issue(_ entry:SavedAgent)->String? {
         let name=entry.name.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -65,7 +95,7 @@ struct AgentManager:View {
     private func card(_ agent:SavedAgent)->some View{
         VStack(alignment:.leading,spacing:10){
             HStack{
-                Image(systemName:"person.crop.circle.fill").font(.title).foregroundStyle(accent)
+                Image(systemName:agent.icon).font(.title).foregroundStyle(accent)
                 Text(verbatim:agent.name).font(.headline).lineLimit(1).help(agent.name)
                 Spacer(minLength:2)
                 Menu{

@@ -20,6 +20,8 @@ try{
    assert.equal(r.status,200)
    if(r.headers.get('Content-Type')==='application/json')return r.json()
  }
+ const initial=await post({action:'listAgents'})
+ if(process.env.GITHUB_ACTIONS)assert.deepEqual(initial.map(a=>a.transform),['mail','mask','summary','slack'])
  const name=crypto.randomUUID()
  const saved=await post({action:'saveAgent',name,prompt:'Answer briefly.',enabled:true,steps:''})
  const record=saved.find(item=>item.name===name)

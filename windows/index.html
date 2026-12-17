@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Alocal</title><link rel="stylesheet" href="/style.css">
-<body><aside><h1>Alocal <small>v__ALOCAL_VERSION__</small></h1><small>LFM3-1.7B　/　Pi</small><button id="fresh">＋ 新しい会話</button><button id="manage">エージェント</button><nav></nav><button id="exit">終了</button></aside>
-<main><header><strong id="status">起動中</strong><button id="profile">エージェント設定</button></header>
-<section></section><footer>
+<body><aside><h1>Alocal <small>v__ALOCAL_VERSION__</small></h1><small>LFM3-1.7B　/　Pi</small><button id="fresh">＋ 新しい会話</button><button id="manage">エージェント</button><div id="shortcuts"></div><small>最近の会話</small><nav></nav><button id="exit">終了</button></aside>
+<main><header><button id="toggle" aria-label="サイドバーを切り替え">☰</button><strong id="status">起動中</strong><button id="profile">エージェント設定</button></header>
+<h2 id="welcome"></h2><section></section><footer>
 <textarea id="input" rows="3" placeholder="メッセージを入力" maxlength="24000"></textarea>
-<div><label><input type="checkbox" id="web">Web 検索</label><label><input type="checkbox" id="terminal">PowerShell（毎回確認）</label>
-<button id="submit" disabled>送信 ↵</button></div><small>Shift + Enter で改行　·　Web 検索オン時は検索語を外部に送信します</small>
+<div><span id="tools"><label><input type="checkbox" id="web">Web 検索</label><label><input type="checkbox" id="terminal">PowerShell（毎回確認）</label></span><small id="privacy"></small>
+<button id="submit" disabled>送信 ↵</button></div><small id="hint">Shift + Enter で改行　·　Web 検索オン時は検索語を外部に送信します</small>
 </footer></main>
 <dialog id="library"><div><h2>エージェント</h2><button id="fromChat">今の会話から作成</button><button id="create">＋ 新規作成</button></div>
 <input type="search" id="filter" placeholder="名前で検索" aria-label="名前で検索"><div id="cards"></div>

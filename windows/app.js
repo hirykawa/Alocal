@@ -7,7 +7,14 @@ function status(text){$('#status').textContent=text}
 function refresh(){
  submit.disabled=!ready
  submit.textContent=busy?'停止':'送信 ↵'
- for(const el of document.querySelectorAll('nav button,#manage,#profile,#fresh,#terminal,#web'))el.disabled=busy
+ const empty=!current.view.childElementCount
+ $('main').classList.toggle('empty',empty)
+ $('#welcome').hidden=!empty
+ $('#welcome').textContent='✦  '+(current.name||'何をお手伝いしましょうか？')
+ $('#tools').hidden=$('#hint').hidden=!!current.transform
+ $('#privacy').textContent=current.transform==='mask'?'共有前にマスク漏れを確認してください。':current.transform==='slack'?'投稿文のみ作成します。Slackには送信しません。':current.transform?'ローカル変換':''
+ input.placeholder=current.transform?'変換する文章を貼り付けてください':'メッセージを入力'
+ for(const el of document.querySelectorAll('nav button,#shortcuts button,#manage,#profile,#fresh,#terminal,#web'))el.disabled=busy
  $('#profile').textContent=current.name || (current.enabled?'エージェント ON':current.prompt?'指示を設定済み':'会話の指示')
 }
 function select(thread){
@@ -25,7 +32,7 @@ function select(thread){
 }
 function fresh(agent){
  const thread={id:crypto.randomUUID(),button:document.createElement('button'),view:document.createElement('article'),prompt:'',steps:'',enabled:false,web:false,terminal:false,draft:''}
- if(agent)Object.assign(thread,{name:agent.name,prompt:agent.prompt,enabled:agent.enabled,steps:agent.steps})
+ if(agent)Object.assign(thread,{name:agent.name,transform:agent.transform,prompt:agent.prompt,enabled:agent.enabled,steps:agent.steps})
  thread.button.textContent=thread.name||'新しい会話'
  thread.button.onclick=()=>select(thread)
  threads.push(thread)
@@ -37,6 +44,7 @@ function add(text,style=''){
  p.className=style
  p.textContent=text
  current.view.append(p)
+ refresh()
  chat.scrollTop=chat.scrollHeight
  return p
 }
@@ -50,11 +58,11 @@ async function ask(){
  if(busy){await post({action:'stop'});return}
  const text=input.value.trim()
  if(!text)return
- if(!current.view.childElementCount)current.button.textContent=(current.name?current.name+' · ':'')+text.slice(0,32)
+ if(!current.view.childElementCount && current.transform!=='mask')current.button.textContent=(current.name?current.name+' · ':'')+text.slice(0,32)
  busy=true;reply=null;refresh()
  add(text,'user');input.value=''
- const {id,prompt,enabled,steps}=current
- try{await post({action:'prompt',session:id,text,prompt,enabled,steps,web:$('#web').checked,terminal:$('#terminal').checked})}
+ const {id,prompt,enabled,steps,transform}=current
+ try{await post({action:'prompt',session:id,text,transform,prompt,enabled,steps,web:$('#web').checked,terminal:$('#terminal').checked})}
  catch{busy=false;refresh();input.value=text;add('送信できませんでした。')}
 }
 $('#fresh').onclick=()=>fresh()
@@ -73,7 +81,21 @@ input.onkeydown=e=>{
 }
 const library=$('#library'),editor=$('#editor')
 let items=[],editing
+function shortcuts(){
+ const list=$('#shortcuts')
+ list.replaceChildren()
+ for(const item of items.slice(0,4)){
+   const button=document.createElement('button')
+   button.textContent=item.name
+   button.title=item.name
+   button.disabled=busy
+   button.onclick=()=>fresh(item)
+   list.append(button)
+ }
+}
+$('#toggle').onclick=()=>document.body.classList.toggle('collapsed')
 function render(){
+ shortcuts()
  const cards=$('#cards')
  cards.replaceChildren()
  for(const agent of items){
@@ -86,7 +108,7 @@ function render(){
      card.append(element)
    }
    part('strong',agent.name)
-   part('small',agent.enabled?'自律実行':'指示のみ')
+   part('small',agent.transform?'ローカル変換':agent.enabled?'自律実行':'指示のみ')
    part('p',agent.prompt||'システムプロンプト未設定')
    part('button','編集',()=>edit(agent))
    part('button','複製',()=>edit({...agent,id:null,name:agent.name.slice(0,34)+' のコピー'}))
@@ -115,6 +137,7 @@ $('#profile').onclick=()=>edit(null)
 function edit(agent){
  editing=agent
  const data=agent||current
+ $('#enabled').parentElement.hidden=$('#steps').parentElement.hidden=!!data.transform
  $('#title').textContent=agent?(agent.id?'エージェントを編集':'新しいエージェント'):'この会話の指示'
  $('#nameLabel').hidden=!agent
  $('#name').value=data.name||''
@@ -132,7 +155,7 @@ $('form').onsubmit=async e=>{
    if(!name||items.some(a=>a.id!==editing.id && a.name.toLowerCase()===name.toLowerCase())){alert('未使用の名前を入力してください。');return}
    $('#apply').disabled=true
    try{
-     items=await post({action:'saveAgent',id:editing.id,name,...data})
+     items=await post({action:'saveAgent',id:editing.id,name,transform:editing.transform,...data})
      $('#filter').value=''
      render()
    }catch{alert('保存できませんでした。');return}
@@ -142,6 +165,7 @@ $('form').onsubmit=async e=>{
  refresh()
 }
 fresh()
+post({action:'listAgents'}).then(list=>{items=list;shortcuts()}).catch(()=>status('一覧を読み込めませんでした'))
 const events=new EventSource('/events/'+token)
 events.onerror=()=>{ready=false;refresh();status('接続が切れました。Alocal.cmd を開き直してください。');events.close()}
 events.onmessage=({data})=>{
@@ -163,7 +187,21 @@ events.onmessage=({data})=>{
    break
  case 'fatal':ready=false;busy=false;status('起動エラー');add(text);break
  case 'notice':case 'error':case 'limit':add(text);break
- case 'done':busy=false;reply=null;status('ローカル');input.focus();break
+ case 'done':{
+   if(reply?.textContent){
+     const answer=reply.textContent
+     const copy=document.createElement('button')
+     copy.className='copy'
+     copy.textContent='コピー'
+     copy.onclick=async()=>{
+       try{await navigator.clipboard.writeText(answer);copy.textContent='コピーしました'}
+       catch{copy.textContent='手動でコピーしてください'}
+     }
+     current.view.append(copy)
+     chat.scrollTop=chat.scrollHeight
+   }
+   busy=false;reply=null;status('ローカル');input.focus();break
+ }
  }
  refresh()
 }
