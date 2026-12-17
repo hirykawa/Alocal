@@ -265,6 +265,38 @@ final class Delegate:NSObject,NSApplicationDelegate {
     }
     func close(){download?.cancel();try? input?.close();process?.terminate()}
 }
+// Run before SwiftUI's multiline field inserts a newline. Leave composition to the input method.
+struct ComposerReturn:NSViewRepresentable {
+    var focused:Bool
+    var send:()->Void
+    final class Monitor:NSView {
+        var handler:ComposerReturn?
+        var token:Any?
+        override func viewDidMoveToWindow(){
+            super.viewDidMoveToWindow()
+            if let token {NSEvent.removeMonitor(token);self.token=nil}
+            guard window != nil else{return}
+            token=NSEvent.addLocalMonitorForEvents(matching:.keyDown){[weak self] event in
+                guard let self,let window=self.window,event.window===window,
+                      let handler=self.handler,handler.focused,
+                      let editor=window.firstResponder as? NSTextView,
+                      self.convert(self.bounds,to:nil).intersects(editor.convert(editor.visibleRect,to:nil))
+                else{return event}
+                return handler.handle(event,editor:editor)
+            }
+        }
+    }
+    func handle(_ event:NSEvent,editor:NSTextView)->NSEvent? {
+        guard focused,[36,76].contains(event.keyCode),
+              event.modifierFlags.intersection([.control,.command,.option]).isEmpty,
+              !editor.hasMarkedText() else{return event}
+        if event.modifierFlags.contains(.shift){editor.insertNewlineIgnoringFieldEditor(nil)}
+        else if !event.isARepeat {send()}
+        return nil
+    }
+    func makeNSView(context:Context)->Monitor{Monitor()}
+    func updateNSView(_ view:Monitor,context:Context){view.handler=self}
+}
 struct Content:View {
     @ObservedObject var s:Session
     @FocusState var typing:Bool
@@ -387,6 +419,7 @@ struct Content:View {
                     Label(folder.lastPathComponent,systemImage:"folder").font(.caption).foregroundStyle(.secondary)
                 }
                 TextField(s.panel=="browser" ? "ページへの質問・移動・スクロール":s.mode=="web" ? "検索語を外部の検索サービスに送信":s.mode=="artifact" ? "作りたい成果物を説明":"メッセージを入力",text:$s.draft,axis:.vertical).lineLimit(2...8).textFieldStyle(.plain).font(.system(size:15)).focused($typing)
+                    .background(ComposerReturn(focused:typing){s.ask()})
                 HStack {
                     Button{s.choose()}label:{Label(s.folder?.lastPathComponent ?? "フォルダを選択",systemImage:"folder").labelStyle(.iconOnly) }.disabled(s.busy).help(s.folder?.path ?? "ファイル操作を使う")
                     HStack(spacing:10){
@@ -405,7 +438,7 @@ struct Content:View {
                     if s.folder != nil {Button{s.newChat(keepDraft:true)}label:{Image(systemName:"xmark.circle")}.buttonStyle(.plain).disabled(s.busy).help("フォルダを外して新しい会話を開始")}
                     Spacer()
                     if s.busy {Button("停止"){if let job=s.browserJob{job.cancel();s.browser.page.stopLoading()}else{s.reading?.cancel();s.send(["action":"stop"])}}}
-                    else {Text("⌘ ↩").foregroundStyle(.secondary);Button{s.ask();typing=true}label:{Image(systemName:"arrow.up").font(.headline).padding(3)}.buttonStyle(.borderedProminent).keyboardShortcut(.return,modifiers:.command).disabled(s.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).help("送信")}
+                    else {Text("⇧↩ 改行　↩ 送信").font(.caption).fixedSize().help("Shift + Enter で改行").foregroundStyle(.secondary);Button{s.ask();typing=true}label:{Image(systemName:"arrow.up").font(.headline).padding(3)}.buttonStyle(.borderedProminent).keyboardShortcut(.return,modifiers:.command).disabled(s.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).help("Enter で送信、Shift + Enter で改行")}
                 }
             }.padding(14).background(.background,in:RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(.quaternary)).padding(18)
         }
