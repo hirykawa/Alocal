@@ -1,0 +1,29 @@
+name: Windows CPU runtime
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Get verified llama.cpp source
+        shell: pwsh
+        run: |
+          curl.exe -fsSL https://codeload.github.com/ggml-org/llama.cpp/tar.gz/1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c -o src.tar.gz
+          if ((Get-FileHash src.tar.gz).Hash -ne 'b529c6955021d857770c66827abf3139377442f1ac0245ba75031cfd772691e1') { throw 'Source verification failed' }
+          mkdir llama
+          tar -xzf src.tar.gz --strip-components=1 -C llama
+      - name: Build CPU server
+        shell: pwsh
+        run: |
+          cmake -S llama -B build -A x64 -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_STATIC=ON
+          if ($LASTEXITCODE) { throw 'Configuration failed' }
+          cmake --build build --target llama-server --config Release --parallel 4
+          if ($LASTEXITCODE) { throw 'Compilation failed' }
+          build/bin/Release/llama-server.exe --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: llama-win-x64
+          path: build/bin/Release/llama-server.exe
+          if-no-files-found: error
