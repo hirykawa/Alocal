@@ -1,6 +1,22 @@
 import SwiftUI
 import CryptoKit
 
+struct UpdateProgress:Sendable {
+    let received:Int64
+    let total:Int64
+    var fraction:Double? {
+        guard total>0 else{return nil}
+        return min(1,max(0,Double(received)/Double(total)))
+    }
+    var label:String {
+        func size(_ bytes:Int64)->String {
+            ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
+        }
+        guard let fraction else{return size(received)+" 受信済み"}
+        return "\(Int(fraction*100))%　"+size(received)+" / "+size(total)
+    }
+}
+
 struct Release: Decodable {
     let version, digest, signature: String
     enum Failure: Error { case invalid, network, incompatible, install }
@@ -29,11 +45,31 @@ struct Release: Decodable {
         version.compare(current,options:.numeric) == .orderedDescending
     }
 
-    func download() async throws -> URL {
+    func download(progress:@escaping @Sendable (UpdateProgress)->Void = {_ in}) async throws -> URL {
         let url = URL(string:Self.base+"download/v\(version)/Alocal-\(version)-macOS-arm64.zip")!
-        let (file,response) = try await URLSession.shared.download(from:url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.network }
-        return file
+        let session=URLSession(configuration:.ephemeral)
+        defer {session.finishTasksAndInvalidate()}
+        // The completion handler must move the temporary file before returning.
+        let (stream,sink)=AsyncThrowingStream.makeStream(of:URL.self)
+        let destination=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let task=session.downloadTask(with:url){file,response,error in
+            do {
+                if let error {throw error}
+                guard let file,(response as? HTTPURLResponse)?.statusCode==200 else{throw Failure.network}
+                try FileManager.default.moveItem(at:file,to:destination)
+                if case .terminated=sink.yield(destination){try? FileManager.default.removeItem(at:destination)}
+                sink.finish()
+            }catch{sink.finish(throwing:error)}
+        }
+        let observation=task.observe(\.countOfBytesReceived){task,_ in
+            progress(UpdateProgress(received:task.countOfBytesReceived,total:task.countOfBytesExpectedToReceive))
+        }
+        defer{observation.invalidate()}
+        task.resume()
+        return try await withTaskCancellationHandler(operation:{
+            for try await file in stream {return file}
+            throw CancellationError()
+        },onCancel:{task.cancel()})
     }
 
     static func info(_ app:URL) throws -> [String:Any] {
@@ -79,6 +115,8 @@ struct Release: Decodable {
     @Published var status = "更新を確認"
     @Published var checking = false
     @Published var installed = false
+    @Published var progress:UpdateProgress?
+    @Published var showBanner=false
     private var job: Task<Void,Never>?
     let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0"
     func check() {
@@ -89,15 +127,31 @@ struct Release: Decodable {
             status = "更新にはアプリケーションへ移動してください"
             return
         }
+        showBanner=false
         checking = true
         status = "更新を確認中…"
         job = Task {
-            defer {checking = false}
+            defer {checking=false;progress=nil}
             do {
                 let next = try await Release.latest()
                 guard next.newer(than:version) else {status = "最新版です（\(version)）";return}
-                status = "更新をダウンロード中…"
-                let archive = try await next.download()
+                try Task.checkCancellation()
+                showBanner=true
+                status = "Alocal \(next.version) をダウンロード中"
+                progress=UpdateProgress(received:0,total:-1)
+                let (stream,sink)=AsyncStream.makeStream(of:UpdateProgress.self,bufferingPolicy:.bufferingNewest(1))
+                let display=Task { @MainActor in
+                    for await sample in stream {
+                        guard !Task.isCancelled else{return}
+                        progress=sample
+                        try? await Task.sleep(for:.milliseconds(80))
+                    }
+                }
+                let archive:URL
+                do {
+                    defer {sink.finish();display.cancel();progress=nil}
+                    archive=try await next.download{sink.yield($0)}
+                }
                 defer {try? FileManager.default.removeItem(at:archive)}
                 try Task.checkCancellation()
                 status = "更新を検証中…"
@@ -106,9 +160,40 @@ struct Release: Decodable {
                 installed = true
                 status = "次回起動時に \(next.version) を使用"
             } catch {
+                if Task.isCancelled {showBanner=false}
                 status = Task.isCancelled ? "更新を確認" : "更新できませんでした（再試行）"
             }
         }
     }
     func cancel() {job?.cancel()}
+}
+
+struct UpdateBanner:View {
+    @ObservedObject var updates:Updates
+    var body:some View {
+        if updates.showBanner {
+            VStack(spacing:6){
+                HStack(spacing:8){
+                    if updates.checking && updates.progress==nil {
+                        ProgressView().controlSize(.small)
+                    }else{
+                        Image(systemName:updates.checking ? "arrow.down.circle":updates.installed ? "checkmark.circle":"exclamationmark.triangle")
+                    }
+                    Text(updates.status).fontWeight(.medium)
+                    Spacer(minLength:4)
+                    if let progress=updates.progress {
+                        Text(progress.label).monospacedDigit()
+                    }else if !updates.checking {
+                        if !updates.installed {Button("再試行"){updates.check()}}
+                        Button{updates.showBanner=false}label:{Image(systemName:"xmark")}.buttonStyle(.plain).help("閉じる")
+                    }
+                }
+                if let progress=updates.progress {
+                    ProgressView(value:progress.fraction).progressViewStyle(.linear)
+                        .accessibilityLabel("更新のダウンロード").accessibilityValue(progress.label)
+                }
+            }.font(.callout).padding(.horizontal,18).padding(.vertical,10).background(.bar)
+            Divider()
+        }
+    }
 }

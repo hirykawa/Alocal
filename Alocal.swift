@@ -300,6 +300,7 @@ struct ComposerReturn:NSViewRepresentable {
     func updateNSView(_ view:Monitor,context:Context){view.handler=self}
 }
 struct Content:View {
+    let updates:Updates
     @ObservedObject var s:Session
     @FocusState var typing:Bool
     let accent=Color(red:0.05,green:0.47,blue:0.41)
@@ -328,6 +329,7 @@ struct Content:View {
                 Button {s.newChat();typing=true} label:{Image(systemName:"square.and.pencil")}.disabled(s.phase != "ready" || s.busy).help("新しい会話").keyboardShortcut("n")
             }.buttonStyle(.plain).padding(18)
             Divider()
+            UpdateBanner(updates:updates)
             if s.phase=="ready"{chat}else{setup}
             }.frame(minWidth:490)
             if !s.panel.isEmpty {
@@ -465,7 +467,7 @@ struct Content:View {
     @AppStorage("automaticUpdates") var automatic=true
     var body:some Scene {
         Window("Alocal",id:"chat"){
-            Content(s:session)
+            Content(updates:updates,s:session)
                 .task(id:automatic) {
                     guard automatic else {updates.cancel();return}
                     while !Task.isCancelled {
@@ -478,6 +480,7 @@ struct Content:View {
             CommandGroup(after:.appInfo) {
                 Toggle("自動アップデート",isOn:$automatic)
                 Button(updates.status){updates.check()}.disabled(updates.checking || updates.installed)
+                if let progress=updates.progress {Text(progress.label)}
                 if updates.installed { Text("会話と下書きは終了時に消えます") }
             }
         }
