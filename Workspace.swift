@@ -15,7 +15,7 @@ extension Session {
         guard !busy,target.id != threadID else{return}
         recent.removeAll{$0.id==target.id}
         if !lines.isEmpty || !draft.isEmpty {recent.insert(current,at:0)}
-        panel="";mode="";browser=Browser();artifact="";activeMode=""
+        panel="";mode="";browser=Browser();observeBrowser();artifact="";activeMode=""
         threadID=target.id;lines=target.lines;draft=target.draft
         folder=target.folder;limitMessage=target.limit
     }
@@ -60,7 +60,8 @@ struct Workspace:View {
                     }
                 }
             }
-            Text("会話は終了時に消えます").font(.caption).foregroundStyle(.secondary)
+            Button{s.showLog=true}label:{Label("実行ログ",systemImage:"clock.arrow.circlepath")}
+            Text("会話は終了時に閉じます").font(.caption).foregroundStyle(.secondary)
             Divider()
             Button{s.settingsPage(1)}label:{Label("ツール・連携",systemImage:"puzzlepiece.extension").frame(maxWidth:.infinity,alignment:.leading)}
                 .disabled(s.busy)
@@ -87,6 +88,13 @@ struct ConversationLine:View {
             } label:{
                 Label(line.actions.count==1 ? (line.actions.first ?? "操作") : "操作履歴（\(line.actions.count)件）", systemImage:"wrench.and.screwdriver")
             }.font(.callout).foregroundStyle(.secondary)
+        } else if line.who=="検索結果" {
+            VStack(alignment:.leading,spacing:10){
+                ForEach(line.references.indices,id:\.self){i in
+                    let item=line.references[i]
+                    Button{s.openTarget(item.url)}label:{Text(verbatim:"[\(i+1)] "+item.title).multilineTextAlignment(.leading)}.buttonStyle(.link).help(item.url)
+                }
+            }
         } else if line.who=="あなた" {
             HStack {
                 Spacer(minLength:36)

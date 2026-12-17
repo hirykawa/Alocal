@@ -39,6 +39,11 @@ final class Delegate:NSObject,NSApplicationDelegate {
     @Published var browser=Browser()
     @Published var artifact=""
     @Published var format="md"
+    let log=ActivityLog(directory:storage.appendingPathComponent("Logs"))
+    @Published var showLog=false
+    var browserJob:Task<Void,Never>?
+    var pendingButton:(URL,String)?
+    var afterSearch:(Int,Bool)?
     var sources=[WebSource]()
     var activeMode=""
     @Published var recent=[ThreadState]()
@@ -58,7 +63,14 @@ final class Delegate:NSObject,NSApplicationDelegate {
     var buffer=Data()
     var tried=false
 
+    func observeBrowser(){
+        browser.record={ [weak self] kind,detail in
+            guard let self else{return}
+            self.log.add(self.threadID,kind,detail)
+        }
+    }
     func start() {
+        observeBrowser()
         guard !tried else{return}
         tried=true
         if FileManager.default.fileExists(atPath:weights.path){prepare(weights)}
@@ -131,8 +143,12 @@ final class Delegate:NSObject,NSApplicationDelegate {
             let raw=buffer.prefix(upTo:end)
             buffer.removeSubrange(...end)
             guard let event=try? JSONDecoder().decode([String:String].self,from:raw),let text=event["text"] else {continue}
+            if let type=event["type"],["activity","error","notice","limit","fatal","query"].contains(type){
+                log.add(threadID,["query":"検索語","activity":"操作","error":"エラー","notice":"通知","limit":"出力上限","fatal":"起動エラー"][type] ?? type,text)
+            }
             switch event["type"] {
             case "ready":modelPID=pid_t(text) ?? 0;phase="ready";status="ローカル"
+            case "query":browser.lastQuery=text
             case "stage":stage=text
             case "limit":limitMessage=text
             case "notice":lines.append(Line(who:"Alocal",message:text))
@@ -155,7 +171,18 @@ final class Delegate:NSObject,NSApplicationDelegate {
             case "fatal":failure(text)
             case "done":
                 busy=false;status="ローカル"
+                if activeMode=="navigate" && !sources.isEmpty {
+                    let hits=sources
+                    lines.append(Line(who:"検索結果",message:"検索結果を選択してください。",references:hits))
+                    if let (index,summary)=afterSearch {
+                        if hits.indices.contains(index) {openTarget(hits[index].url,summary:summary)}
+                        else{report("指定した番号の結果がありません。",failed:true)}
+                    }
+                }
+                afterSearch=nil
+                if !sources.isEmpty {log.add(threadID,"参照先",sources.map{$0.title}.joined(separator:" / "))}
                 if lines.last?.who=="Pi" {
+                    log.add(threadID,"回答",String(lines.last!.message.prefix(350)))
                     if !sources.isEmpty {lines[lines.count-1].references=sources}
                     if activeMode=="artifact" && limitMessage==nil {preview(lines.last!.message);mode=""}
                 }
@@ -172,12 +199,14 @@ final class Delegate:NSObject,NSApplicationDelegate {
     func ask(){
         let text=draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !busy,!text.isEmpty,phase=="ready" else{return}
-        if panel=="browser" {browserRequest(text);return}
-        if mode=="" && text.contains("https://") && text.contains("開いて") {browserRequest(text);return}
+        if mode != "artifact",let intent=BrowserIntent.parse(text,active:panel=="browser",hasResults:!lastResults.isEmpty){
+            browserRequest(text,intent);return
+        }
         submit(text,mode:mode)
     }
     func submit(_ text:String,mode:String,page:String=""){
         guard !busy,phase=="ready" else{return}
+        log.add(threadID,mode.isEmpty ? "依頼":"依頼・"+mode,text)
         activeMode=mode;draft="";begin()
         lines.append(Line(who:"あなた",message:text))
         send(["action":"prompt","text":text,"mode":mode,"page":page,"settings":settings.dictionary,"folder":folder?.path ?? ""])
@@ -197,7 +226,20 @@ final class Delegate:NSObject,NSApplicationDelegate {
         panel.message="新しい会話を開始します。ファイルの読み書きは操作ごとに確認します。"
         if panel.runModal() == .OK {newChat(in:panel.url?.resolvingSymlinksInPath(),keepDraft:true)}
     }
-    func decide(_ ok:Bool){approval=nil;send(["action":"approve","ok":ok])}
+    func decide(_ ok:Bool){
+        approval=nil
+        if let (url,label)=pendingButton {
+            pendingButton=nil
+            guard ok else{report("操作を取り消しました。");return}
+            let b=browser
+            Task {
+                guard b.page.url==url,let result=try? await b.locate(label,perform:true),result["clicked"] != nil else{
+                    report("ボタンを確認できませんでした。",failed:true);return
+                }
+                report("「"+label+"」を押しました。")
+            }
+        }else{send(["action":"approve","ok":ok])}
+    }
     func close(){download?.cancel();try? input?.close();process?.terminate()}
 }
 struct Content:View {
@@ -223,6 +265,7 @@ struct Content:View {
                 else {Circle().fill(s.phase=="ready" ? accent : Color.secondary).frame(width:7,height:7)}
                 Text(s.phase=="failed" ? "エラー":s.status).font(.callout)
                 Divider().frame(height:16)
+                Button {s.showLog=true} label:{Image(systemName:"clock.arrow.circlepath")}.help("実行ログ")
                 Button {s.settingsPage(0)} label:{Image(systemName:"gearshape")}.keyboardShortcut(",",modifiers:.command).help("設定").disabled(s.phase != "ready" || s.busy)
                 Button {NSWorkspace.shared.open(resources.appendingPathComponent("Licenses"))} label:{Image(systemName:"info.circle")}.help("ライセンス")
                 Button {s.newChat();typing=true} label:{Image(systemName:"square.and.pencil")}.disabled(s.phase != "ready" || s.busy).help("新しい会話").keyboardShortcut("n")
@@ -240,6 +283,7 @@ struct Content:View {
         }.frame(minWidth:!s.panel.isEmpty ? 880:(s.sidebar ? 720:540),minHeight:480).tint(accent)
         .onAppear{s.start()}.onChange(of:s.phase){_,value in if value=="ready"{typing=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in s.close()}
+        .sheet(isPresented:$s.showLog){LogPanel(log:s.log)}
         .sheet(isPresented:$s.showSettings){PreferencesView(s:s,value:s.settings,tab:s.settingsTab)}
         .sheet(isPresented:Binding(get:{s.approval != nil},set:{if !$0 && s.approval != nil{s.decide(false)}})){
             VStack(alignment:.leading,spacing:14){
@@ -337,13 +381,14 @@ struct Content:View {
                     }.buttonStyle(.plain).disabled(s.busy)
                     if s.folder != nil {Button{s.newChat(keepDraft:true)}label:{Image(systemName:"xmark.circle")}.buttonStyle(.plain).disabled(s.busy).help("フォルダを外して新しい会話を開始")}
                     Spacer()
-                    if s.busy {Button("停止"){s.send(["action":"stop"])}}
+                    if s.busy {Button("停止"){if let job=s.browserJob{job.cancel();s.browser.page.stopLoading()}else{s.send(["action":"stop"])}}}
                     else {Text("⌘ ↩").foregroundStyle(.secondary);Button{s.ask();typing=true}label:{Image(systemName:"arrow.up").font(.headline).padding(3)}.buttonStyle(.borderedProminent).keyboardShortcut(.return,modifiers:.command).disabled(s.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).help("送信")}
                 }
             }.padding(14).background(.background,in:RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(.quaternary)).padding(18)
         }
     }
 }
+#if !ALOCAL_TEST
 @main struct Alocal:App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
     @StateObject var session=Session()
@@ -369,3 +414,4 @@ struct Content:View {
         }
     }
 }
+#endif

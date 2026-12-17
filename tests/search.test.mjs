@@ -19,3 +19,13 @@ test('search limits duplicate hosts, supports news and respects stop',async t=>{
  assert.equal(results[0].title,'News')
  await assert.rejects(search('stop',AbortSignal.abort()))
 })
+import {fromBrowser,rank,yahooResults} from '../search.mjs'
+test('require query relevance before sending results to the model',()=>{
+ const html='<div id="web"><ol><li><a href="https://www.example.org/">Sample<b>Tech</b></a><div>Software company</div></li></ol></div>'
+ const hits=yahooResults(html)
+ assert.equal(hits[0].title,'SampleTech')
+ assert.equal(rank('SampleTech',hits).length,1)
+ assert.equal(rank('東京 天気',hits).length,0)
+ assert.equal(fromBrowser('SampleTech を調べて',[...hits,...hits,{title:'Unrelated',url:'https://invalid.example.org'}]).length,1)
+ assert.equal(rank('LFM3-1.7B',[{title:'LFM',summary:'',url:'https://example.org/'}]).length,0)
+})
