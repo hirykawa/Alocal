@@ -54,6 +54,12 @@ const server=createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff')
  const fail=()=>{res.writeHead(403);res.end()}
  if('http://'+req.headers.host!==origin||req.headers.origin&&req.headers.origin!==origin)return fail()
+ if(req.method==='GET' && req.url==='/licenses'){
+   res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+   res.setHeader('Content-Type','text/html; charset=utf-8')
+   try{return res.end(readFileSync(path.join(root,'licenses.html')))}
+   catch{res.statusCode=500;return res.end('ライセンスページを読み込めません。')}
+ }
  if(req.method==='GET' && ['/','/app.js','/style.css'].includes(req.url)){
    const [file,type]=req.url==='/'?['index.html','text/html']:req.url==='/app.js'?['app.js','text/javascript']:['style.css','text/css']
    res.setHeader('Content-Type',type+'; charset=utf-8')

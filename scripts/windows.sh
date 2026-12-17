@@ -19,6 +19,7 @@ cp windows/* .build/agent.mjs "$base/Alocal/"
 sed -i '' "s/__ALOCAL_VERSION__/$version/g" "$base/Alocal/index.html"
 cp LICENSE "$base/Alocal/Licenses/Alocal.txt"
 cp licenses/*.txt .build/ThirdParty.txt "$base/Alocal/Licenses/"
+python3 scripts/licenses.py "$base/Alocal"
 (cd "$base" && zip -q -r "$archive" Alocal)
 mv "$base/$archive" .build/
 (cd .build && shasum -a 256 "$archive" > Windows-SHA256SUMS)

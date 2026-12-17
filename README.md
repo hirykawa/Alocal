@@ -31,7 +31,7 @@ Apple Silicon の Mac と Windows x64 で、[Pi](https://pi.dev/) と [LiquidAI 
 
 ## Windows 版（ベータ）
 
-Windows x64、AVX2 対応 CPU 向けです。リリースの `Alocal-0.12.0-Windows-x64.zip` を展開して `Alocal.cmd` を開きます。初回に Hugging Face から約1.05 GBのモデルをダウンロードし、SHA-256 を検証して `%LOCALAPPDATA%\Alocal` に保存します。利用前に同梱の `Licenses/LFM.txt` を確認してください。
+Windows x64、AVX2 対応 CPU 向けです。リリースの `Alocal-0.12.1-Windows-x64.zip` を展開して `Alocal.cmd` を開きます。初回に Hugging Face から約1.05 GBのモデルをダウンロードし、SHA-256 を検証して `%LOCALAPPDATA%\Alocal` に保存します。左側の「ライセンス」から「LFM3-1.7B」を選んで利用条件を確認できます。
 
 画面は既定ブラウザで開き、推論サーバーと画面は 127.0.0.1 で起動します。接続用 URL は共有しないでください。終了するには画面左の「終了」を押します。CPU 推論、会話切替、エージェント、検索結果の抜粋による Web 検索、確認付き PowerShell（初期状態オフ）に対応します。Windows 版には Mac の内蔵ブラウザ操作、API・MCP の設定、成果物表示、ログ保存、自動更新はありません。Windows 版は未署名です。
 
@@ -45,7 +45,7 @@ v0.6.0 から、起動時と起動中の6時間ごとに GitHub Releases の最�
 
 ## Mac 版の使い方
 
-1. Apple Silicon 搭載の Mac（macOS 14 以降）で、リリースの `Alocal-0.12.0-macOS-arm64.zip` を展開します。
+1. Apple Silicon 搭載の Mac（macOS 14 以降）で、リリースの `Alocal-0.12.1-macOS-arm64.zip` を展開します。
 2. `Alocal.app` を「アプリケーション」に移して起動します。
 3. 初回はモデルの利用条件を確認して「モデルをダウンロード」を押します。Hugging Face から約1.05 GBのモデルを取得し、SHA-256 を検証します。
 4. Enter で送信、Shift + Enter で改行します。日本語の変換中は Enter で変換を確定します。⌘ + Enter と矢印ボタンでも送信できます。⌘ + N で新しい会話を始められます。左のサイドバーから以前の会話に戻ると、下書きと作業フォルダも復元されます。アプリを終了すると会話と下書きは消えます。
@@ -160,8 +160,10 @@ python3 smoke.py "$app/MacOS/node" "$app/Resources/agent.mjs" "$app/MacOS/llama-
 
 ## ライセンス
 
+Mac は右上の ⓘ または「Alocal」メニューの「ライセンス」、Windows は左側の「ライセンス」から、ライセンスと著作権表示の全文を読めます。Windows ではローカルのページが別タブに開きます。どちらもインターネット接続は不要です。
+
 - Alocal の独自コードは [MIT](LICENSE) です。Pi や Liquid AI の公式アプリではありません。
-- [Pi 1.10.0](licenses/Pi.txt) と [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c/LICENSE) は MIT です。[MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)、Node.js と各ライブラリにはそれぞれの条件が適用されます。配布版の情報ボタンから同梱のライセンスと著作権表示を開けます。
+- [Pi 1.10.0](licenses/Pi.txt) と [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c/LICENSE) は MIT です。[MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)、Node.js と各ライブラリにはそれぞれの条件が適用されます。
 - モデルは配布 ZIP に含めません。取得する [LFM3-1.7B-QAD-Q4_0.gguf](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/tree/cd0c74c575b5c416f3011b5b4c298077f26ca8c2) は [LFM Open License v1.0](licenses/LFM.txt) の対象です。商用利用には年商に基づく制限があります。年商1,000万米ドル以上の場合は商用利用前に第1条・第5条を確認し、必要に応じて Liquid AI にお問い合わせください。
 
 ### 配布用の更新情報

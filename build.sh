@@ -20,6 +20,7 @@ cp windows/presets.json "$res/"
 cp LICENSE "$res/Licenses/Alocal.txt"
 cp licenses/*.txt .build/ThirdParty.txt "$res/Licenses/"
 cp .build/LICENSE "$res/Licenses/Node.txt"
+python3 scripts/licenses.py "$res"
 for exe in "$bin"/*; do codesign --force --sign - "$exe"; done
 codesign --force --sign - "$app"
 codesign --verify --strict --deep "$app"

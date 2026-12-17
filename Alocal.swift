@@ -1,6 +1,7 @@
 import SwiftUI
 import CryptoKit
 import AppKit
+import WebKit
 
 let resources = Bundle.main.resourceURL!
 let storage = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Alocal")
@@ -34,6 +35,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
     @Published var stage="入力を処理中"
     @Published var limitMessage:String?
     @Published var sidebar=true
+    @Published var licensePage:LicensePage?
     @Published var mode=""
     @Published var panel=""
     @Published var browser=Browser()
@@ -303,6 +305,27 @@ struct ComposerReturn:NSViewRepresentable {
     func makeNSView(context:Context)->Monitor{Monitor()}
     func updateNSView(_ view:Monitor,context:Context){view.handler=self}
 }
+enum LicensePage:String,Identifiable {
+    case app="Alocal",model="LFM"
+    var id:String {rawValue}
+}
+
+struct LicenseReader:NSViewRepresentable {
+    let page:LicensePage
+    func makeNSView(context:Context)->WKWebView {
+        let config=WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript=false
+        let view=WKWebView(frame:.zero,configuration:config)
+        let file=resources.appendingPathComponent("licenses.html")
+        var location=URLComponents(url:file,resolvingAgainstBaseURL:true)!
+        location.fragment=page.rawValue
+        view.loadFileURL(location.url!,allowingReadAccessTo:file)
+        return view
+    }
+    func updateNSView(_ view:WKWebView,context:Context){}
+}
+
 struct Content:View {
     let updates:Updates
     @ObservedObject var s:Session
@@ -331,7 +354,7 @@ struct Content:View {
                     Button {s.showLog=true} label:{Image(systemName:"clock.arrow.circlepath")}.help("実行ログ")
                 }
                 Button {s.settingsPage(0)} label:{Image(systemName:"gearshape")}.keyboardShortcut(",",modifiers:.command).help("設定").disabled(s.phase != "ready" || s.busy)
-                Button {NSWorkspace.shared.open(resources.appendingPathComponent("Licenses"))} label:{Image(systemName:"info.circle")}.help("ライセンス")
+                Button {s.licensePage = .app} label:{Image(systemName:"info.circle")}.help("ライセンス")
                 Button {s.newChat();typing=true} label:{Image(systemName:"square.and.pencil")}.disabled(s.phase != "ready" || s.busy).help("新しい会話").keyboardShortcut("n")
             }.buttonStyle(.plain).padding(18)
             UpdateBanner(updates:updates)
@@ -348,6 +371,17 @@ struct Content:View {
         .onChange(of:s.threadID){_,_ in typing=true}
         .onAppear{s.start()}.onChange(of:s.phase){_,value in if value=="ready"{typing=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in s.close()}
+        .sheet(item:$s.licensePage){page in
+            VStack(spacing:0){
+                LicenseReader(page:page)
+                Divider()
+                HStack{
+                    Text("Alocal v"+updates.version).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("閉じる"){s.licensePage=nil}.keyboardShortcut(.cancelAction)
+                }.padding(14)
+            }.frame(width:800,height:560)
+        }
         .sheet(isPresented:$s.showLibrary){AgentManager(s:s,library:s.library)}
         .sheet(isPresented:$s.showAgent){AgentSheet(s:s,value:s.profile)}
         .sheet(isPresented:$s.showLog){LogPanel(log:s.log)}
@@ -368,7 +402,7 @@ struct Content:View {
                 Text(s.phase=="failed" ? s.status:"このMacで Pi を使う").font(.title2.bold())
                 Text("LiquidAI の LFM3-1.7B（約1.05 GB）を Hugging Face から取得します。\n取得後はオフラインで使えます。").multilineTextAlignment(.center)
                 Text("モデルには LFM Open License v1.0 が適用されます。\n年商1,000万米ドル以上の場合は、商用利用の条件をご確認ください。").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("モデルの利用条件を読む"){NSWorkspace.shared.open(resources.appendingPathComponent("Licenses/LFM.txt"))}.buttonStyle(.link)
+                Button("モデルの利用条件を読む"){s.licensePage = .model}.buttonStyle(.link)
                 HStack{
                     if s.phase=="failed" && FileManager.default.fileExists(atPath:weights.path){Button("起動を再試行"){s.prepare(weights)}}
                     Button("モデルをダウンロード"){s.fetch()}.buttonStyle(.borderedProminent).controlSize(.large)
@@ -510,6 +544,7 @@ struct Content:View {
         .commands {
             CommandGroup(after:.appInfo) {
                 Text("現在のバージョン　v\(updates.version)")
+                Button("ライセンス"){session.licensePage = .app}
                 Toggle("自動アップデート",isOn:$automatic)
                 Button(updates.status){updates.check()}.disabled(updates.checking || updates.installed)
                 if let progress=updates.progress {Text(progress.label)}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>ライセンス · Alocal</title>
+<style>
+:root{color-scheme:light dark;--paper:#fff;--rail:#f1f5f3;--ink:#203631;--muted:#536e67;--accent:#106e5e;--active:#d9ece6;--rule:#d2dfda}
+@media(prefers-color-scheme:dark){
+ :root{--paper:#1e1e1e;--rail:#242424;--ink:#eee;--muted:#b4b9b8;--accent:#70cebb;--active:#183e37;--rule:#404040}
+}
+*{box-sizing:border-box}
+body{margin:0;display:grid;grid-template-columns:222px minmax(0,1fr);height:100dvh;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,sans-serif}
+nav{background:var(--rail);padding:24px 12px;overflow:auto;border-right:1px solid var(--rule)}
+h1{margin:0 12px 24px;font-size:20px}
+a{display:block;margin:4px 0;padding:10px 12px;color:inherit;font-weight:600;text-decoration:none;border-radius:10px}
+small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+a:hover{background:var(--paper)}
+body:not(:has(:target)) [href="#Alocal"],body:has(#Alocal:target) [href="#Alocal"],
+body:has(#LFM:target) [href="#LFM"],body:has(#Pi:target) [href="#Pi"],
+body:has(#Node:target) [href="#Node"],body:has(#ThirdParty:target) [href="#ThirdParty"]{background:var(--active);color:var(--accent)}
+main{min-height:0}
+article{display:none;height:100%;overflow:auto;padding:26px clamp(20px,4vw,60px);outline:none}
+article:target,main:not(:has(:target)) article:first-child{display:block}
+h2,p,pre{max-width:76ch;margin:auto}
+h2{font-size:23px}
+p{color:var(--accent);padding-bottom:18px;border-bottom:1px solid var(--rule)}
+pre{margin-top:18px;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.7 system-ui,sans-serif}
+@media(max-width:650px){
+ body{grid-template-columns:100%;grid-template-rows:auto 1fr}
+ nav{padding:10px;border-bottom:1px solid var(--rule);border-right:0}
+ h1{font-size:17px;margin:0 8px 6px}
+ a{display:inline-block;font-size:13px;margin:0;padding:6px 8px}
+ small{display:none}
+}
+</style>
+<nav aria-label="ライセンス一覧"><h1>ライセンス</h1><!--links--></nav>
+<main><!--texts--></main>
+</html>

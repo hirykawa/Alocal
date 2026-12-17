@@ -1,7 +1,7 @@
 Alocal for Windows x64 (CPU, AVX2)
 
 ZIP を展開し、Alocal.cmd を開いてください。初回は Hugging Face から
-LiquidAI LFM3-1.7B（約1 GB）をダウンロードします。利用条件は Licenses/LFM.txt にあります。
+LiquidAI LFM3-1.7B（約1 GB）をダウンロードします。左側の「ライセンス」から「LFM3-1.7B」を選ぶと利用条件を読めます。
 モデルの保存先は %LOCALAPPDATA%\Alocal です。推論には CPU を使います。
 起動できない場合は Microsoft Visual C++ 再頒布可能パッケージ x64 を確認してください。
 

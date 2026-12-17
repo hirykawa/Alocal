@@ -14,6 +14,16 @@ try{
  for await(const line of output)if(line.startsWith('http://127.0.0.1:')){address=new URL(line);break}
  const {origin,hash}=address
  for(const asset of ['/','/style.css','/app.js'])assert.equal((await fetch(origin+asset)).status,200)
+ const page=await fetch(origin+'/licenses')
+ assert.equal(page.status,200)
+ assert.match(page.headers.get('content-type'),/^text\/html/)
+ const html=await page.text()
+ for(const key of ['Alocal','LFM','Pi','Node','ThirdParty']){
+   assert.ok(html.includes('href="#'+key+'"') && html.includes('id="'+key+'"'))
+ }
+ assert.ok(html.includes('LFM Open License v1.0') && html.includes('Copyright Node.js contributors'))
+ assert.equal((await fetch(origin+'/Licenses/LFM.txt')).status,403)
+ console.log('Offline license page passed')
  assert.equal((await fetch(origin+'/action',{method:'POST'})).status,403)
  post=async body=>{
    const r=await fetch(origin+'/action',{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+hash.slice(1)},body:JSON.stringify(body)})
