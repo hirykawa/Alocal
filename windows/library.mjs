@@ -10,7 +10,19 @@ export function agents(storage,request){
  const entries=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):[]
  if(!Array.isArray(entries))throw Error('Invalid data')
  const marker=path.join(storage,'installed-presets-v1')
- if(!existsSync(marker)){
+ const revision=path.join(storage,'updated-prompts-v2')
+ if(!existsSync(revision) && existsSync(marker)){
+   let changed=false
+   for(const preset of presets){
+     const saved=entries.find(a=>a.id===preset.id)
+     if(saved && saved.transform===preset.profile.transform && saved.prompt===preset.previousPrompt){
+       saved.prompt=preset.profile.prompt
+       changed=true
+     }
+   }
+   if(changed)persist(storage,file,entries)
+   writeFileSync(revision,'1')
+ }else if(!existsSync(marker)){
    for(const preset of presets){
      if(entries.some(a=>a.id===preset.id))continue
      let name=preset.name,n=1
@@ -19,6 +31,7 @@ export function agents(storage,request){
    }
    persist(storage,file,entries)
    writeFileSync(marker,'1')
+   writeFileSync(revision,'1')
  }
  if(request.action==='listAgents')return entries
  const index=entries.findIndex(item=>item.id===request.id)

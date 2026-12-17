@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdtempSync,rmSync,writeFileSync,readFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {agents} from '../windows/library.mjs'
@@ -41,5 +41,28 @@ test('Windows presets preserve existing names and persist edits',()=>{
   agents(dir,{...rows[1],prompt:'edited',action:'saveAgent'})
   assert.equal(list()[1].prompt,'edited')
   assert.equal(list()[1].transform,'mail')
+ }finally{rmSync(dir,{recursive:true,force:true})}
+})
+
+test('upgrade only untouched prompts once, without reseeding a deleted preset',()=>{
+ const dir=mkdtempSync(path.join(tmpdir(),'alocal-prompts-'))
+ try{
+  const presets=JSON.parse(readFileSync(new URL('../windows/presets.json',import.meta.url),'utf8'))
+  const old=presets.slice(0,3).map(p=>({id:p.id,name:p.name,...p.profile,prompt:p.previousPrompt}))
+  old[1].prompt='user edits'
+  old[2].name='renamed'
+  old.push({...old[0],id:'copy',name:'copy'})
+  writeFileSync(path.join(dir,'agents.json'),JSON.stringify(old))
+  writeFileSync(path.join(dir,'installed-presets-v1'),'1')
+  const list=()=>agents(dir,{action:'listAgents'})
+  const rows=list()
+  assert.equal(rows.length,4)
+  assert.equal(rows[0].prompt,presets[0].profile.prompt)
+  assert.deepEqual(rows[1],old[1])
+  assert.equal(rows[2].name,'renamed')
+  assert.equal(rows[2].prompt,presets[2].profile.prompt)
+  assert.deepEqual(rows[3],old[3])
+  agents(dir,{...old[0],action:'saveAgent'})
+  assert.equal(list()[0].prompt,old[0].prompt)
  }finally{rmSync(dir,{recursive:true,force:true})}
 })

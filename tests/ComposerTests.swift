@@ -55,6 +55,20 @@ import SwiftUI
         precondition(AgentLibrary(defaults:defaults).items==[second])
         library.remove(second)
         precondition(AgentLibrary(defaults:defaults).items.isEmpty)
+        let bundled=try! JSONDecoder().decode([SavedAgent].self,from:Data(contentsOf:URL(fileURLWithPath:"windows/presets.json")))
+        var old=Array(presets.prefix(3))
+        old[0].profile.prompt=bundled[0].previousPrompt!
+        old[1].profile.prompt="custom"
+        old[2].name="renamed"
+        old[2].profile.prompt=bundled[2].previousPrompt!
+        old.append(old[0].copy())
+        defaults.removeObject(forKey:"updatedPrompts.v2")
+        defaults.set(try! JSONEncoder().encode(old),forKey:"savedAgents.v1")
+        let updated=AgentLibrary(defaults:defaults)
+        precondition(updated.items.count==4 && updated.items[0]==presets[0])
+        precondition(updated.items[1]==old[1] && updated.items[3]==old[3])
+        precondition(updated.items[2].profile==presets[2].profile && updated.items[2].name=="renamed")
+        precondition(updated.save(old[0]) && AgentLibrary(defaults:defaults).items[0]==old[0])
         print("Agent migration, duplicate, isolation, edit, persistence and delete OK")
         print("Composer return, newline, marked text, focus and modifiers OK")
     }

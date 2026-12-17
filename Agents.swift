@@ -4,6 +4,7 @@ struct SavedAgent:Identifiable,Codable,Equatable {
     var id=UUID()
     var name=""
     var profile=AgentProfile(enabled:true)
+    var previousPrompt:String? // Bundled migration metadata only
     var summary:String {profile.transform != nil ? "ローカル変換":profile.enabled ? (profile.count==0 ? "自動":String(profile.count)+" 手順"):"指示のみ"}
     var icon:String {
         switch profile.transform {
@@ -32,7 +33,9 @@ struct SavedAgent:Identifiable,Codable,Equatable {
             if save(SavedAgent(name:"以前のテンプレート",profile:old)){defaults.removeObject(forKey:"agentTemplate")}
         }
         let marker="installedPresets.v1"
-        guard error.isEmpty,!defaults.bool(forKey:marker) else{return}
+        let upgrading=defaults.bool(forKey:marker)
+        let revision="updatedPrompts.v2"
+        guard error.isEmpty,!defaults.bool(forKey:revision) else{return}
         #if ALOCAL_TEST
         let file=URL(fileURLWithPath:"windows/presets.json")
         #else
@@ -41,7 +44,16 @@ struct SavedAgent:Identifiable,Codable,Equatable {
         do {
             let presets=try JSONDecoder().decode([SavedAgent].self,from:Data(contentsOf:file))
             var next=items
-            for var agent in presets where !next.contains(where:{$0.id==agent.id}) {
+            for var agent in presets {
+                if let index=next.firstIndex(where:{$0.id==agent.id}){
+                    if next[index].profile.transform==agent.profile.transform,
+                       next[index].profile.prompt==agent.previousPrompt {
+                        next[index].profile.prompt=agent.profile.prompt
+                    }
+                    continue
+                }
+                guard !upgrading else{continue}
+                agent.previousPrompt=nil
                 let base=agent.name
                 var suffix=1
                 while next.contains(where:{$0.name.localizedCaseInsensitiveCompare(agent.name) == .orderedSame}){
@@ -50,7 +62,10 @@ struct SavedAgent:Identifiable,Codable,Equatable {
                 }
                 next.append(agent)
             }
-            if write(next){defaults.set(true,forKey:marker)}
+            if next==items || write(next){
+                defaults.set(true,forKey:marker)
+                defaults.set(true,forKey:revision)
+            }
         } catch {self.error="標準エージェントを読み込めません。"}
     }
     func issue(_ entry:SavedAgent)->String? {

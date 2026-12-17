@@ -10,3 +10,7 @@ test('only replace literal spans of original text',()=>{
  assert.equal(applyMasks('山田太郎は山田さんとa.bへ。aXb','["山田","山田太郎","a.b","余計な説明"]'),'[非公開]は[非公開]さんと[非公開]へ。aXb')
  assert.throws(()=>applyMasks('原文','invalid'))
 })
+test('protect labeled IDs and preserve ordinary schedules and budgets',()=>{
+ const s=maskIdentifiers('社員番号はAB-345です。締切は今週金曜、予算は30万円。')
+ assert.equal(applyMasks(s,'["今週金曜","30万円"]'),'社員番号は[ID]です。締切は今週金曜、予算は30万円。')
+})
