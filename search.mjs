@@ -65,7 +65,9 @@ export function rank(query,hits){
    if(core.length && (count<Math.ceil(core.length*0.5)||!required.every(w=>body.includes(w))))continue
    if(!core.length&&!site&&fold(query)&&!body.includes(fold(query))&&!/^(ニュース|速報|最新|news)$/i.test(query))continue
    const japanese=/[ぁ-んァ-ヶ一-龠]/.test(hit.summary)
-   const score=(japanese?2.5:0)+count*3+core.filter(w=>title.includes(w)).length*2+(host.endsWith('.go.jp')?1:0)+(hit.summary?1:0)-index*0.25
+   const official=core.some(w=>host.split('.').includes(w)) || /公式サイト/.test(hit.title)
+   const jobs=/過去求人|求人情報|採用情報|採用サイト/.test(hit.title)&&!/求人|採用/.test(query)
+   const score=(official?5:0)-(jobs?4:0)+(japanese?2.5:0)+count*3+core.filter(w=>title.includes(w)).length*2+(host.endsWith('.go.jp')?1:0)+(hit.summary?1:0)-index*0.25
    scored.push({hit,score})
  }
  return scored.sort((a,b)=>b.score-a.score).map(x=>x.hit)
@@ -105,15 +107,16 @@ export async function search(text,signal){
  signal.throwIfAborted()
  return distinct(hits)
 }
-export function fromBrowser(query,rows){
+export function fromBrowser(query,rows,limit=5){
  const filtered=rank(queryFor(query),rows.map(x=>source(x.url,x.title,x.summary)))
- return distinct(filtered)
+ return distinct(filtered,limit)
 }
-function distinct(hits){
+function distinct(hits,limit=5){
  const urls=new Set(),counts=new Map()
  return hits.filter(x=>{
    const host=new URL(x.url).hostname
-   if(urls.has(x.url)||(counts.get(host)||0)>=2)return false
+   const redirect=/^(www\.)?google\.(com|co\.jp)$/.test(host)&&new URL(x.url).pathname==='/url'
+   if(urls.has(x.url)||(!redirect&&(counts.get(host)||0)>=2))return false
    urls.add(x.url);counts.set(host,(counts.get(host)||0)+1);return true
- }).slice(0,5)
+ }).slice(0,limit)
 }

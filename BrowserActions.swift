@@ -2,17 +2,27 @@ import Foundation
 import WebKit
 
 enum BrowserIntent:Equatable {
-    case fill(String), address(String), search(String), result(Int), click(String), back, forward, reload, scroll(String), find(String), question, home
+    case fill(String), address(String), search(String), result(Int), click(String), back, forward, reload, scroll(String), find(String), question, home, research, google(String), showResults
     static func parse(_ input:String,active:Bool,hasResults:Bool)->BrowserIntent? {
         let raw=input.trimmingCharacters(in:.whitespacesAndNewlines)
         let explicit=raw.hasPrefix("ブラウザ") || raw.hasPrefix("内蔵ブラウザ")
         let text=raw.replacingOccurrences(of:#"^(内蔵)?ブラウザ[ー]?(を開いて)?[でをに、 ]*"#,with:"",options:.regularExpression)
             .replacingOccurrences(of:#"(してください|ください|下さい|お願い)?[。！!\s]*$"#,with:"",options:.regularExpression)
+        if let m=text.firstMatch(of:#/^(?i:google|グーグル)(?:で|を使って)\s*(.+)$/#){
+            let term=String(m.1).replacingOccurrences(of:#"(?:について|を|で)?(?:詳しく)?(?:調べて|検索して|探して|情報を集めて).*"#,with:"",options:.regularExpression).trimmingCharacters(in:CharacterSet(charactersIn:" 「」『』"))
+            if !term.isEmpty || String(m.1)=="検索して" {return .google(term)}
+            return .google(String(m.1))
+        }
+        if !explicit && hasResults && ["それを開いて","開いて","そのページを開いて","最初の結果を開いて"].contains(text){return .result(0)}
+        if let m=text.firstMatch(of:#/^(.+?)(?:について|を|の)(?:詳しく調べて|もっと調べて|情報を集めて)/#),active || explicit, !["それ","これ","その会社","この会社"].contains(String(m.1)){return .search(String(m.1))}
+        if (active || hasResults || explicit) && text.range(of:#"情報を集め|情報収集|もっと調べ|さらに調べ|深掘り|詳しく調べ|複数の?(ページ|サイト)|色々操作|いろいろ操作"#,options:.regularExpression) != nil{return .research}
+        if hasResults && ["結果をまとめて","検索結果をまとめて","結果を要約して"].contains(text){return .research}
         if active || explicit {
-            if text.hasPrefix("Googleで") || text.hasPrefix("グーグルで"){
-                let cleaned=String(text.dropFirst(text.hasPrefix("Googleで") ? 7:5))
-                if !cleaned.isEmpty{return parse(cleaned,active:true,hasResults:hasResults)}
+            if let m=text.firstMatch(of:#/^(.+?)(?:と|を)(?:入れて|入力して|打ち込んで)(?:ほしい|欲しい)?$/#),!text.contains("欄"),!text.contains("検索ボックス"){
+                let value=String(m.1).trimmingCharacters(in:CharacterSet(charactersIn:" 「」『』\""))
+                return .fill(["それ","そこに","同じもの"].contains(value) ? "":value)
             }
+            if ["そこに入力して","そこに入れて","入力して"].contains(text){return .fill("")}
             let quoted=text.firstMatch(of:#/[「『"“](.+?)[」』"”]/#).map{String($0.1)}
             if let field=text.range(of:#"検索(?:欄|ボックス|バー|フォーム|窓)|入力欄"#,options:.regularExpression),
                text.range(of:#"入れ|入力|打ち込|書いて|セット|貼り付け"#,options:.regularExpression) != nil{
@@ -29,13 +39,15 @@ enum BrowserIntent:Equatable {
             return .address(address)
         }
         if let m=text.firstMatch(of:#/^(?:出典|検索結果|結果|上から)?(?:の)?\s*\[?([1-9][0-9]?)\]?(?:つ目|件目|番目|番|個目)?(?:の(?:サイト|記事|ページ|リンク|結果))?(?:を|に)?(?:開|見|クリック|移動|アクセス|表示|要約)/#),hasResults{return .result(Int(m.1)!-1)}
-        if explicit && (text.isEmpty || text=="開いて"){return .home}
+        if explicit && (text.isEmpty || text=="開いて"){return hasResults && raw.contains("で開") ? .showResults:.home}
         if let m=text.firstMatch(of:#/^([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?:\/[a-zA-Z0-9./_%-]*)?)(?:を開いて|にアクセスして|を表示して)?$/#),active || explicit || action{return .address(String(m.1))}
         if ["googleを開いて","google開いて","グーグルを開いて","googleにアクセスして","googleを表示して"].contains(text.lowercased()){return .address("https://www.google.com/")}
         if !active && !explicit && !(action && (text.contains("サイト") || text.contains("ホームページ") || text.contains("ウェブ") || text.contains("Web"))) {return nil}
         if text.range(of:#"^(?:前のページに|一つ|ひとつ)?戻(?:る|って|して)?$"#,options:.regularExpression) != nil{return .back}
         if ["進む","進んで","次に進んで"].contains(text){return .forward}
         if ["再読み込み","再読み込みして","リロード","リロードして","更新して"].contains(text){return .reload}
+        if ["少し下げて","下げて","もう少し下","下にずらして"].contains(text){return .scroll("down")}
+        if ["少し上げて","上げて","もう少し上","上にずらして"].contains(text){return .scroll("up")}
         if text.contains("スクロール") || ["下へ","上へ","一番下まで","一番上まで","一番下に移動","一番上に移動"].contains(text){
             if text.contains("一番上") || text.contains("先頭") || text.contains("トップ"){return .scroll("top")}
             if text.contains("一番下") || text.contains("最後") || text.contains("末尾"){return .scroll("bottom")}
@@ -113,11 +125,12 @@ extension Browser {
         """,arguments:["query":query,"submit":submit],in:nil,contentWorld:.defaultClient)
         return result as? String ?? "failed"
     }
-    func submitQuery(_ query:String) {
-        guard isSearchEngine,let host=page.url?.host else{return}
+    func submitQuery(_ query:String,google:Bool=false) {
+        guard let host=google ? "www.google.com":(isSearchEngine ? page.url?.host:nil) else{return}
         var parts=URLComponents()
         parts.scheme="https";parts.host=host;parts.path=host=="duckduckgo.com" ? "/":"/search"
         parts.queryItems=[URLQueryItem(name:host=="search.yahoo.co.jp" ? "p":"q",value:query)]
+        if host.hasPrefix("www.google.") {parts.queryItems?.append(URLQueryItem(name:"udm",value:"14"))}
         if let url=parts.url {open(url.absoluteString)}
     }
 

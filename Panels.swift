@@ -18,6 +18,13 @@ struct Surface:NSViewRepresentable {
     @Published var loaded=false
     @Published var links=[WebSource]()
     var lastQuery=""
+    var results=[WebSource]()
+    var resultPage:URL?
+    var visited=Set<String>()
+    var followLinks=[WebSource]()
+    var candidates=[WebSource]()
+    var researchOnly=false
+    var loadError=""
     var finished:((Bool)->Void)?
     var record:((String,String)->Void)?
     func finish(_ success:Bool){let callback=finished;finished=nil;callback?(success)}
@@ -44,14 +51,14 @@ struct Surface:NSViewRepresentable {
         page.load(URLRequest(url:url))
     }
     func webView(_ view:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping (WKNavigationActionPolicy)->Void){
-        guard Self.allowed(action.request.url),!action.shouldPerformDownload else{decisionHandler(.cancel);return}
+        guard Self.allowed(action.request.url),(!researchOnly || Self.publicPage(action.request.url)),!action.shouldPerformDownload else{decisionHandler(.cancel);return}
         if action.targetFrame==nil {
             decisionHandler(.cancel)
             if action.navigationType == .linkActivated {view.load(action.request)}
         } else {decisionHandler(.allow)}
     }
     func webView(_ view:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!){
-        loaded=false;links=[];status="読み込み中…"
+        loadError="";loaded=false;links=[];status="読み込み中…"
     }
     func webView(_ view:WKWebView,didFinish navigation:WKNavigation!){
         address=view.url?.absoluteString ?? ""
@@ -68,9 +75,9 @@ struct Surface:NSViewRepresentable {
         }
     }
     func webView(_ view:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){
-        if (error as NSError).code != NSURLErrorCancelled {status="ページを開けませんでした";finish(false)}
+        if (error as NSError).code != NSURLErrorCancelled {if loadError.isEmpty {loadError="接続エラー "+String((error as NSError).code)};status="ページを開けませんでした";finish(false)}
     }
-    func webView(_ view:WKWebView,didFail navigation:WKNavigation!,withError error:Error){status="読み込みに失敗しました";finish(false)}
+    func webView(_ view:WKWebView,didFail navigation:WKNavigation!,withError error:Error){loadError="読み込み失敗";status="読み込みに失敗しました";finish(false)}
     func scroll(_ down:Bool){
         page.evaluateJavaScript(down ? "window.scrollBy(0,innerHeight*0.8)":"window.scrollBy(0,-innerHeight*0.8)")
     }
@@ -202,7 +209,7 @@ extension Session {
         }
         browse(target)
     }
-    func runBrowserSearch(_ query:String,request:String,answer:Bool){
+    func runBrowserSearch(_ query:String,request:String,answer:Bool,google:Bool=false){
         let b=browser
         draft="";begin();stage="検索欄を確認中"
         lines.append(Line(who:"あなた",message:request))
@@ -211,13 +218,14 @@ extension Session {
         browserJob=Task{
             defer{browserJob=nil}
             do {
+                let started=Date()
                 let origin=b.page.url
-                let outcome=try await b.fill(query,submit:true)
+                let outcome=google ? "direct":try await b.fill(query,submit:true)
                 try Task.checkCancellation()
                 guard origin==b.page.url && panel=="browser" else{throw CancellationError()}
                 log.add(threadID,"検索欄",outcome=="ready" || outcome=="manual" ? "入力確認済み":"検索URLに移動")
                 stage="ブラウザで検索中"
-                b.submitQuery(query)
+                b.submitQuery(query,google:google)
                 for _ in 0..<150 {
                     try await Task.sleep(for:.milliseconds(100))
                     if b.loaded && !b.page.isLoading {break}
@@ -231,8 +239,11 @@ extension Session {
                     try await Task.sleep(for:.milliseconds(200))
                 }
                 try Task.checkCancellation()
-                guard b.page.url==landed,panel=="browser" else{throw CancellationError()}
+                guard panel=="browser",let current=b.page.url,current.host==landed.host,
+                      URLComponents(url:current,resolvingAgainstBaseURL:false)?.queryItems?.contains(where:{["q","p"].contains($0.name) && $0.value==query})==true else{throw CancellationError()}
                 guard !rows.isEmpty else{throw URLError(.cannotParseResponse)}
+                b.resultPage=current
+                log.add(threadID,"browser_search","\(current.host ?? "") · \(rows.count)件 · \(Int(Date().timeIntervalSince(started)*1000))ms")
                 stage="検索結果を照合中"
                 activeMode=answer ? "web":"navigate"
                 send(["action":"prompt","text":request,"mode":activeMode,"page":query,"browserHits":rows,"settings":settings.dictionary])
@@ -244,6 +255,42 @@ extension Session {
     }
     func browserRequest(_ text:String,_ intent:BrowserIntent){
         let b=browser
+        if case .google(let word)=intent {
+            let term=word.isEmpty ? b.lastQuery:word
+            guard !term.isEmpty else{report("検索語を指定してください。",failed:true);return}
+            mode="";show("browser");b.lastQuery=term
+            let open=text.contains("開いて")
+            afterSearch=open ? (0,text.contains("要約")):nil
+            runBrowserSearch(term,request:text,answer:!open && !text.contains("検索して"),google:true)
+            return
+        }
+        if case .showResults=intent {
+            draft=""
+            if let url=b.resultPage {
+                show("browser")
+                if b.page.url != url {openTarget(url.absoluteString)}
+                else{draft="";report("検索結果をブラウザに表示しています。")}
+            }else{browserRequest(text,.result(0))}
+            return
+        }
+        if case .research=intent {
+            let hits=b.results.isEmpty ? lastResults:b.results
+            var seen=b.visited
+            b.candidates=(b.followLinks+hits).filter{seen.insert($0.url).inserted}
+            if let host=b.resultPage?.host,["www.google.com","www.google.co.jp","google.com","google.co.jp"].contains(host),
+               !b.lastQuery.isEmpty,!b.visited.isEmpty || text.contains("情報を集め") || text.contains("もっと") {
+                extendGoogleResearch(text);return
+            }
+            if b.candidates.isEmpty && !hits.isEmpty {
+                report("前回の候補はすべて確認済みです。別の検索語を指定してください。");return
+            }
+            if hits.isEmpty,b.loaded,let url=b.page.url,!b.isSearchEngine {
+                b.candidates=[WebSource(title:b.page.title ?? "ページ",url:url.absoluteString)]+b.related()
+            }
+            guard !b.candidates.isEmpty else{report("調査する検索結果がありません。先に検索してください。",failed:true);return}
+            submit(text,mode:"research",page:b.lastQuery)
+            return
+        }
         let summary=text.contains("要約") || text.contains("まとめて")
         if case .question=intent {
             if !b.loaded {
@@ -274,9 +321,9 @@ extension Session {
             let open=text.contains("開") || text.contains("移動") || text.contains("アクセス") || text.contains("表示") || summary
             let index=text.firstMatch(of:#/([1-9])(?:件|番|つ)目/#).flatMap{Int($0.1)} ?? 1
             afterSearch=open ? (index-1,summary):nil
-            let answer=text.contains("調べて") || text.contains("教えて")
-            if b.loaded && b.isSearchEngine && panel=="browser" && !open {
-                runBrowserSearch(query,request:text,answer:answer)
+            let answer=text.contains("調べて") || text.contains("教えて") || text.contains("情報を集め")
+            if b.loaded && b.isSearchEngine && panel=="browser" {
+                runBrowserSearch(query,request:text,answer:answer && !open)
                 return
             }
             submit(text,mode:open || !answer ? "navigate":"web",page:query)

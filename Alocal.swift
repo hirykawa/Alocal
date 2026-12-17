@@ -41,6 +41,9 @@ final class Delegate:NSObject,NSApplicationDelegate {
     @Published var format="md"
     let log=ActivityLog(directory:storage.appendingPathComponent("Logs"))
     @Published var showLog=false
+    var planning:(String,URL?)?
+    var plannedAction:BrowserIntent?
+    var reading:Task<Void,Never>?
     var browserJob:Task<Void,Never>?
     var pendingButton:(URL,String)?
     var afterSearch:(Int,Bool)?
@@ -148,11 +151,21 @@ final class Delegate:NSObject,NSApplicationDelegate {
             }
             switch event["type"] {
             case "ready":modelPID=pid_t(text) ?? 0;phase="ready";status="ローカル"
-            case "query":browser.lastQuery=text
+            case "browserPlan":
+                if let (request,_)=planning,let plan=try? JSONDecoder().decode([String:String].self,from:Data(text.utf8)),let name=plan["name"]{
+                    plannedAction=BrowserIntent.planned(name,plan["value"] ?? "",request:request)
+                    log.add(threadID,"Pi",name)
+                }
+            case "browserRead":readForAgent(text)
+            case "query":
+                browser.lastQuery=text
+                browser.results=[];browser.visited=[];browser.candidates=[];browser.followLinks=[]
             case "stage":stage=text
             case "limit":limitMessage=text
             case "notice":lines.append(Line(who:"Alocal",message:text))
             case "sources":sources=(try? JSONDecoder().decode([WebSource].self,from:Data(text.utf8))) ?? []
+            case "searchHits":
+                browser.results=(try? JSONDecoder().decode([WebSource].self,from:Data(text.utf8))) ?? []
             case "text":
                 if lines.last?.who != "Pi" { lines.append(Line(who:"Pi",message:"")) }
                 lines[lines.count-1].message+=text
@@ -170,7 +183,9 @@ final class Delegate:NSObject,NSApplicationDelegate {
             case "error":lines.append(Line(who:"エラー",message:text+"\n会話の文脈をリセットしました。"))
             case "fatal":failure(text)
             case "done":
+                reading?.cancel();reading=nil
                 busy=false;status="ローカル"
+                if activeMode=="plan" {activeMode="";applyPlan();continue}
                 if activeMode=="navigate" && !sources.isEmpty {
                     let hits=sources
                     lines.append(Line(who:"検索結果",message:"検索結果を選択してください。",references:hits))
@@ -200,6 +215,10 @@ final class Delegate:NSObject,NSApplicationDelegate {
         let text=draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !busy,!text.isEmpty,phase=="ready" else{return}
         if mode != "artifact",let intent=BrowserIntent.parse(text,active:panel=="browser",hasResults:!lastResults.isEmpty){
+            if intent == .question,panel=="browser",browser.loaded,
+               text.range(of:"押す|押し|選ん|選択|タップ|クリック|進め|戻り|戻し|入力|打って|打ち込|検索|移動|下げて|上げて|飛んで|開きたい|スクロール",options:.regularExpression) != nil {
+                planBrowser(text);return
+            }
             browserRequest(text,intent);return
         }
         submit(text,mode:mode)
@@ -207,9 +226,13 @@ final class Delegate:NSObject,NSApplicationDelegate {
     func submit(_ text:String,mode:String,page:String=""){
         guard !busy,phase=="ready" else{return}
         log.add(threadID,mode.isEmpty ? "依頼":"依頼・"+mode,text)
+        if ["navigate","web"].contains(mode){browser.resultPage=nil}
         activeMode=mode;draft="";begin()
         lines.append(Line(who:"あなた",message:text))
-        send(["action":"prompt","text":text,"mode":mode,"page":page,"settings":settings.dictionary,"folder":folder?.path ?? ""])
+        let hits=browser.candidates
+        send(["action":"prompt","text":text,"mode":mode,"page":page,
+              "candidates":mode=="research" ? hits.map{["url":$0.url,"title":$0.title]}:[],
+              "topic":browser.lastQuery,"settings":settings.dictionary,"folder":folder?.path ?? ""])
     }
     func begin(){
         limitMessage=nil;stage="入力を処理中"
@@ -381,7 +404,7 @@ struct Content:View {
                     }.buttonStyle(.plain).disabled(s.busy)
                     if s.folder != nil {Button{s.newChat(keepDraft:true)}label:{Image(systemName:"xmark.circle")}.buttonStyle(.plain).disabled(s.busy).help("フォルダを外して新しい会話を開始")}
                     Spacer()
-                    if s.busy {Button("停止"){if let job=s.browserJob{job.cancel();s.browser.page.stopLoading()}else{s.send(["action":"stop"])}}}
+                    if s.busy {Button("停止"){if let job=s.browserJob{job.cancel();s.browser.page.stopLoading()}else{s.reading?.cancel();s.send(["action":"stop"])}}}
                     else {Text("⌘ ↩").foregroundStyle(.secondary);Button{s.ask();typing=true}label:{Image(systemName:"arrow.up").font(.headline).padding(3)}.buttonStyle(.borderedProminent).keyboardShortcut(.return,modifiers:.command).disabled(s.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).help("送信")}
                 }
             }.padding(14).background(.background,in:RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(.quaternary)).padding(18)

@@ -17,6 +17,19 @@ import WebKit
             let got=BrowserIntent.parse(text,active:true,hasResults:true)
             if got != want {print("FAIL",text,String(describing:got));exit(1)}
         }
+        precondition(BrowserIntent.parse("GoogleでSampleTechを調べて",active:false,hasResults:false) == .google("SampleTech"))
+        precondition(BrowserIntent.parse("ブラウザで開いて",active:false,hasResults:true) == .showResults)
+        precondition(BrowserIntent.parse("SampleTechと入れて",active:true,hasResults:true) == .fill("SampleTech"))
+        precondition(BrowserIntent.parse("色々操作して情報を集めて",active:true,hasResults:true) == .research)
+        precondition(BrowserIntent.parse("それを開いて",active:false,hasResults:true) == .result(0))
+        for url in ["http://example.org","https://localhost","https://127.0.0.1","https://[::1]","https://host.local","https://user@example.org"]{
+            precondition(!Browser.publicPage(URL(string:url)))
+        }
+        precondition(Browser.publicPage(URL(string:"https://www.example.org/about")))
+        precondition(BrowserIntent.planned("browser_type","secret",request:"それを入力") == nil)
+        precondition(BrowserIntent.planned("browser_click","料金",request:"料金を選ぶ") == .click("料金"))
+        precondition(BrowserIntent.planned("browser_open","https://other.example",request:"開く") == nil)
+        precondition(BrowserIntent.planned("browser_scroll","down",request:"下げて") == .scroll("down"))
         let b=Browser()
         let view=b.page
         view.frame=NSRect(x:0,y:0,width:600,height:300)
