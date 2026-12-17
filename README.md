@@ -4,6 +4,8 @@ Apple Silicon の Mac と Windows x64 で、[Pi](https://pi.dev/) と [LiquidAI 
 
 **[Mac・Windows 版をダウンロード](https://github.com/hirykawa/Alocal/releases/latest)** · [ライセンス](#ライセンス)
 
+起動中のバージョンは Mac 版のウインドウタイトルと「Alocal」メニュー、Windows 版の左上に表示します。
+
 ## 会話とエージェント
 
 会話ごとに最初の依頼と最近のやり取りを保持し、通常チャット、Web 検索、ページへの質問、成果物の作成に引き継ぎます。外部の検索サービスに過去の会話を自動で送ることはありません。履歴は最大32往復のうち、最初と直近を合わせて最大約26,000文字です。長文は短縮されます。新しい会話には引き継ぎません。
@@ -15,7 +17,7 @@ Apple Silicon の Mac と Windows x64 で、[Pi](https://pi.dev/) と [LiquidAI 
 
 ## Windows 版（ベータ）
 
-Windows x64、AVX2 対応 CPU 向けです。リリースの `Alocal-0.10.0-Windows-x64.zip` を展開して `Alocal.cmd` を開きます。初回に Hugging Face から約1.05 GBのモデルをダウンロードし、SHA-256 を検証して `%LOCALAPPDATA%\Alocal` に保存します。利用前に同梱の `Licenses/LFM.txt` を確認してください。
+Windows x64、AVX2 対応 CPU 向けです。リリースの `Alocal-0.10.2-Windows-x64.zip` を展開して `Alocal.cmd` を開きます。初回に Hugging Face から約1.05 GBのモデルをダウンロードし、SHA-256 を検証して `%LOCALAPPDATA%\Alocal` に保存します。利用前に同梱の `Licenses/LFM.txt` を確認してください。
 
 画面は既定ブラウザで開き、推論サーバーと画面は 127.0.0.1 で起動します。接続用 URL は共有しないでください。終了するには画面左の「終了」を押します。CPU 推論、会話切替、エージェント、検索結果の抜粋による Web 検索、確認付き PowerShell（初期状態オフ）に対応します。Windows 版には Mac の内蔵ブラウザ操作、API・MCP の設定、成果物表示、ログ保存、自動更新はありません。Windows 版は未署名です。
 
@@ -29,7 +31,7 @@ v0.6.0 から、起動時と起動中の6時間ごとに GitHub Releases の最�
 
 ## Mac 版の使い方
 
-1. Apple Silicon 搭載の Mac（macOS 14 以降）で、リリースの `Alocal-0.10.1-macOS-arm64.zip` を展開します。
+1. Apple Silicon 搭載の Mac（macOS 14 以降）で、リリースの `Alocal-0.10.2-macOS-arm64.zip` を展開します。
 2. `Alocal.app` を「アプリケーション」に移して起動します。
 3. 初回はモデルの利用条件を確認して「モデルをダウンロード」を押します。Hugging Face から約1.05 GBのモデルを取得し、SHA-256 を検証します。
 4. Enter で送信、Shift + Enter で改行します。日本語の変換中は Enter で変換を確定します。⌘ + Enter と矢印ボタンでも送信できます。⌘ + N で新しい会話を始められます。左のサイドバーから以前の会話に戻ると、下書きと作業フォルダも復元されます。アプリを終了すると会話と下書きは消えます。

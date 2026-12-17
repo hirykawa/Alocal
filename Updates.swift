@@ -33,7 +33,7 @@ struct Release: Decodable {
 
     static let base = "https://github.com/hirykawa/Alocal/releases/"
     static func latest() async throws -> Release {
-        var request = URLRequest(url:URL(string:base+"latest/download/Alocal-update.json")!)
+        var request = URLRequest(url:URL(string:base+"latest/download/Alocal-update.json?check="+UUID().uuidString)!)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 30
         let (data,response) = try await URLSession.shared.data(for:request)
@@ -158,7 +158,7 @@ struct Release: Decodable {
                 let work = Task.detached(priority:.utility) {try next.install(archive,over:app)}
                 try await withTaskCancellationHandler(operation:{try await work.value},onCancel:{work.cancel()})
                 installed = true
-                status = "次回起動時に \(next.version) を使用"
+                status = "現在 v\(version)　→　次回起動時 v\(next.version)"
             } catch {
                 if Task.isCancelled {showBanner=false}
                 status = Task.isCancelled ? "更新を確認" : "更新できませんでした（再試行）"

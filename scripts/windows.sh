@@ -16,6 +16,7 @@ echo "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc  .build/n
 unzip -p .build/node-win.zip node-v24.24.0-win-x64/node.exe > "$base/Alocal/node.exe"
 unzip -p .build/node-win.zip node-v24.24.0-win-x64/LICENSE > "$base/Alocal/Licenses/Node.txt"
 cp windows/* .build/agent.mjs "$base/Alocal/"
+sed -i '' "s/__ALOCAL_VERSION__/$version/g" "$base/Alocal/index.html"
 cp LICENSE "$base/Alocal/Licenses/Alocal.txt"
 cp licenses/*.txt .build/ThirdParty.txt "$base/Alocal/Licenses/"
 (cd "$base" && zip -q -r "$archive" Alocal)

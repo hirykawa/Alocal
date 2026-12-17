@@ -466,7 +466,7 @@ struct Content:View {
     @StateObject var updates=Updates()
     @AppStorage("automaticUpdates") var automatic=true
     var body:some Scene {
-        Window("Alocal",id:"chat"){
+        Window("Alocal v\(updates.version)",id:"chat"){
             Content(updates:updates,s:session)
                 .task(id:automatic) {
                     guard automatic else {updates.cancel();return}
@@ -478,6 +478,7 @@ struct Content:View {
         }.defaultSize(width:980,height:710).windowResizability(.contentMinSize)
         .commands {
             CommandGroup(after:.appInfo) {
+                Text("現在のバージョン　v\(updates.version)")
                 Toggle("自動アップデート",isOn:$automatic)
                 Button(updates.status){updates.check()}.disabled(updates.checking || updates.installed)
                 if let progress=updates.progress {Text(progress.label)}
