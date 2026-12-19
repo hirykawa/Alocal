@@ -1,7 +1,7 @@
 import {agents} from './library.mjs'
 import {createServer} from 'node:http'
 import {randomBytes,createHash} from 'node:crypto'
-import {createReadStream,createWriteStream,readFileSync,mkdirSync,existsSync,renameSync,rmSync} from 'node:fs'
+import {createReadStream,createWriteStream,readFileSync,writeFileSync,mkdirSync,existsSync,renameSync,rmSync} from 'node:fs'
 import {pipeline} from 'node:stream/promises'
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
@@ -12,6 +12,9 @@ const root=fileURLToPath(new URL('.',import.meta.url))
 const storage=path.join(process.env.LOCALAPPDATA,'Alocal')
 const filename='LFM3-1.7B-QAD-Q4_0.gguf'
 const model=path.join(storage,filename)
+const preference=path.join(storage,'prefer-pups')
+const pupsPath=path.join(storage,'Pack-of-Pups-0fd0bfd5-Q4-v1.gguf')
+let activeModel='LFM3-1.7B',changing=false
 const source='https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/'+filename
 async function verify(file){
  const hash=createHash('sha256')
@@ -37,10 +40,17 @@ function send(event){client?.write('data: '+JSON.stringify(event)+'\n\n')}
 function write(d){child.stdin.write(JSON.stringify(d)+'\n')}
 function start(){
  if(child)return
- child=spawn(process.execPath,[path.join(root,'agent.mjs'),path.join(root,'llama-server.exe'),model,'--loopback'],{cwd:root,stdio:['pipe','pipe',process.argv.includes('--headless')?'inherit':'ignore'],windowsHide:true})
+ child=spawn(process.execPath,[path.join(root,'agent.mjs'),path.join(root,'llama-server.exe'),model,'--loopback',...(existsSync(preference)&&existsSync(pupsPath)?['--pups']:[])],{cwd:root,stdio:['pipe','pipe',process.argv.includes('--headless')?'inherit':'ignore'],windowsHide:true})
  createInterface({input:child.stdout}).on('line',line=>{
    const e=JSON.parse(line)
-   if(e.type==='ready')ready=true
+   if(e.type==='model'){
+     activeModel=e.text
+     try{
+       if(activeModel==='Pack-of-Pups')writeFileSync(preference,'1')
+       else rmSync(preference,{force:true})
+     }catch{send({type:'notice',text:'モデルの選択を保存できませんでした。'})}
+   }
+   if(e.type==='ready'){ready=true;changing=false}
    if(e.type==='done'){busy=false;approval=false}
    if(e.type==='confirm')approval=true
    send(e)
@@ -70,6 +80,7 @@ const server=createServer(async(req,res)=>{
    client=res
    res.writeHead(200,{'Content-Type':'text/event-stream'})
    res.on('close',()=>{if(client===res){client=null;if(busy)write({action:'stop'})}})
+   send({type:'model',text:activeModel})
    send({type:ready?'ready':'stage',text:'モデルを確認中'})
    if(!child && !loading)loading=prepare().then(start).catch(e=>{loading=null;send({type:'fatal',text:e.message})})
    return
@@ -87,7 +98,17 @@ const server=createServer(async(req,res)=>{
      res.end(JSON.stringify(items))
      return
    }
+   if(d.action==='modelInfo'){
+     res.setHeader('Content-Type','application/json')
+     return res.end(JSON.stringify({activeModel,installed:existsSync(pupsPath)}))
+   }
+   if(changing && d.action==='stop'){write({action:'stop'});return res.end()}
    if(!ready)return fail()
+   if(d.action==='model' && !busy && ['Pack-of-Pups','LFM3-1.7B'].includes(d.model)){
+     changing=true;ready=false
+     write({action:'model',model:d.model})
+     return res.end()
+   }
    if(d.action==='approve' && approval){approval=false;write({action:'approve',ok:d.ok===true})}
    else if(d.action==='stop' && busy)write({action:'stop'})
    else if(d.action==='prompt' && !busy && typeof d.text==='string' && d.text.trim() && /^[a-f0-9-]{36}$/.test(d.session)){

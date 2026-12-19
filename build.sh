@@ -17,6 +17,7 @@ swiftc -parse-as-library -O -target arm64-apple-macos14.0 Alocal.swift Settings.
 cp .build/bin/node .build/build/bin/llama-server "$bin/"
 cp .build/agent.mjs "$res/"
 cp windows/presets.json "$res/"
+bash scripts/bundle-pups.sh "$res"
 cp LICENSE "$res/Licenses/Alocal.txt"
 cp licenses/*.txt .build/ThirdParty.txt "$res/Licenses/"
 cp .build/LICENSE "$res/Licenses/Node.txt"

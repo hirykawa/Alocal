@@ -37,18 +37,81 @@ const model={id:'LFM3-1.7B',name:'LFM3-1.7B',api:'openai-completions',provider:'
  baseUrl:'http://localhost/v1',reasoning:false,input:['text'],contextWindow:contextSize,maxTokens:maximumLimit,
  cost:{input:0,output:0,cacheRead:0,cacheWrite:0},
  compat:{supportsStore:false,supportsDeveloperRole:false,supportsReasoningEffort:false,maxTokensField:'max_tokens'}}
-const server=spawn(process.argv[2],['-m',process.argv[3],'-ngl',windows?'0':'99','--alias',model.id,'--no-ui',...bind,'-c',String(contextSize),'--reasoning-budget','1024','--no-reasoning-preserve','-np','1','--cache-ram','0','--jinja','--reasoning','on','--temp','0.1','--top-k','50','--repeat-penalty','1.1'],{stdio:['ignore','ignore','inherit'],windowsHide:true,env:{...process.env,LLAMA_API_KEY:token}})
-let closing=false,agent,approve
+const loyalFile=path.join(path.dirname(process.argv[3]),'Pack-of-Pups-0fd0bfd5-Q4-v1.gguf')
+let server,installer,changing=false,closing=false,agent,approve
 function shutdown(){
  if(closing)return
  closing=true
  agent?.abort()
- server.kill()
- setTimeout(()=>{server.kill('SIGKILL');process.exit()},2000).unref()
+ installer?.kill()
+ server?.kill()
+ setTimeout(()=>{if(server?.exitCode==null)server?.kill('SIGKILL');process.exit()},2000).unref()
 }
-process.on('exit',()=>{server.kill();fs.rmSync(dir,{force:true,recursive:true})})
+process.on('exit',()=>{server?.kill();installer?.kill();fs.rmSync(dir,{force:true,recursive:true})})
 for(const signal of ['SIGTERM','SIGINT'])process.on(signal,shutdown)
-server.on('exit',()=>{if(!closing)send('fatal','モデルの起動または実行に失敗しました。');process.exit(closing?0:1)})
+
+async function stopServer(){
+ const old=server
+ server=null
+ if(!old||old.exitCode!==null||old.signalCode!==null)return
+ await new Promise(resolve=>{
+   const timer=setTimeout(()=>old.kill('SIGKILL'),4000)
+   old.once('exit',()=>{clearTimeout(timer);resolve()})
+   old.kill()
+ })
+}
+async function boot(loyal){
+ await stopServer()
+ if(closing)return
+ if(!portable)fs.rmSync(socketPath,{force:true})
+ model.id=model.name=loyal?'Pack-of-Pups':'LFM3-1.7B'
+ model.contextWindow=loyal?32768:contextSize
+ const options=loyal?['--cpu-moe','--no-repack','--no-warmup','--fit','off','-ub','128','-b','512']:[]
+ const child=server=spawn(process.argv[2],['-m',loyal?loyalFile:process.argv[3],'-ngl',windows?'0':'99',...options,'--alias',model.id,'--no-ui',...bind,'-c',String(model.contextWindow),'--reasoning-budget','1024','--no-reasoning-preserve','-np','1','--cache-ram','0','--jinja','--reasoning','on','--temp','0.1','--top-k','50','--repeat-penalty','1.1'],{stdio:['ignore','ignore','inherit'],windowsHide:true,env:{...process.env,LLAMA_API_KEY:token}})
+ let failed=false
+ child.on('error',()=>{failed=true})
+ child.on('exit',()=>{
+   if(server===child && !closing && !changing){send('fatal','モデルの実行が停止しました。');shutdown()}
+ })
+ for(let i=0;i<1800 && !failed && !closing && child.exitCode===null && !child.signalCode;i++){
+   if(await localFetch('http://localhost/health').then(async r=>{await r.text();return r.ok}).catch(()=>false))return
+   await wait(100)
+ }
+ throw Error('モデルを起動できませんでした。')
+}
+function prepareLoyal(){
+ return new Promise((ok,fail)=>{
+   const script=path.join(path.dirname(process.argv[1]),'pups','install.mjs')
+   const job=installer=spawn(process.execPath,[script,loyalFile],{stdio:['ignore','pipe','inherit'],windowsHide:true})
+   let message='Pack of Pups を準備できませんでした。'
+   createInterface({input:job.stdout}).on('line',s=>{
+     if(s.startsWith('!'))message=s.slice(1)
+     else send('modelProgress',s)
+   })
+   job.once('error',()=>fail(Error(message)))
+   job.once('close',code=>{
+     installer=null
+     if(code!==0)fail(Error(job.killed?'準備を中止しました。':message))
+     else ok()
+   })
+ })
+}
+async function switchModel(loyal){
+ changing=true
+ try{
+   if(loyal)await prepareLoyal()
+   if(closing)return
+   send('modelProgress',loyal?'Pack of Pups を起動中':'LFM3 を起動中')
+   await boot(loyal)
+ }catch(e){
+   if(closing)return
+   send('modelError',e.message)
+   if(!server||model.id==='Pack-of-Pups'||server.exitCode!==null){
+     try{await boot(false)}catch{send('fatal','LFM3 の起動に失敗しました。');shutdown();return}
+   }
+ }finally{changing=false}
+ if(!closing){send('model',model.id);send('ready',String(server.pid))}
+}
 function localFetch(url,opts={}){
  return new Promise((ok,fail)=>{
   const r=request({...transport,path:new URL(url).pathname,method:opts.method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},signal:opts.signal},res=>{
@@ -88,6 +151,10 @@ function create(folder,{prompt='',terminal=true,approvedCommands=[],connections=
  const a=new Agent({initialState:{model,systemPrompt,tools,messages},toolExecution:'sequential',
   streamFn:(m,c,o)=>streamSimple(m,c,{...o,apiKey:'local',fetch:localFetch,maxTokens:generationLimit(outputLimit),
     onPayload:p=>{
+     if(model.id==='Pack-of-Pups'){
+       p.chat_template_kwargs={enable_thinking:false}
+       p.temperature=1;p.top_p=0.95;p.top_k=20;p.min_p=0
+     }
      if(transform){
        p.chat_template_kwargs={enable_thinking:false}
        p.temperature=0
@@ -161,12 +228,11 @@ function create(folder,{prompt='',terminal=true,approvedCommands=[],connections=
  })
  return a
 }
-for(let i=0;i<1800;i++){
- if(await localFetch('http://localhost/health').then(async r=>{await r.text();return r.ok}).catch(()=>false))break
- if(i===1799){send('fatal','起動がタイムアウトしました。');shutdown()}
- await wait(100)
+if(process.argv.includes('--pups'))await switchModel(true)
+else {
+ try{await boot(false);send('ready',String(server.pid))}
+ catch{send('fatal','モデルの起動に失敗しました。');shutdown()}
 }
-send('ready',String(server.pid))
 let retrieval,waiting
 function browserRead(index,attempt){
  const id=crypto.randomUUID(),signal=retrieval.signal
@@ -245,6 +311,11 @@ const input=createInterface({input:process.stdin})
 input.on('close',shutdown)
 input.on('line',async line=>{
  const d=JSON.parse(line)
+ if(changing){if(d.action==='stop')installer?.kill();return}
+ if(d.action==='model'){
+   if(!busy && ['Pack-of-Pups','LFM3-1.7B'].includes(d.model))await switchModel(d.model==='Pack-of-Pups')
+   return
+ }
  if(d.action==='browserReply'){if(waiting && d.id===waiting.id)waiting.finish(d.page);return}
  if(d.action==='approve'){approve?.(d.ok);approve=null;return}
  if(d.action==='stop'){stopped=true;retrieval?.abort();approve?.(false);agent?.abort();return}

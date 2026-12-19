@@ -36,7 +36,7 @@ function transportFor(c, signal) {
 }
 async function withClient(c,signal,fn) {
   const timeout=timed(signal)
-  const client=new Client({name:'Alocal',version:'0.12.2'})
+  const client=new Client({name:'Alocal',version:'0.13.0'})
   const transport=transportFor(c,timeout)
   const opts={signal:timeout,timeout:30000}
   try {

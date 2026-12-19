@@ -2,9 +2,26 @@
 const $=selector=>document.querySelector(selector)
 const token=location.hash.slice(1),input=$('#input'),submit=$('#submit'),chat=$('section')
 const threads=[]
-let current,reply,ready=false,busy=false
+let current,reply,ready=false,busy=false,activeModel='LFM3-1.7B'
+const model=$('#model')
+model.onchange=async()=>{
+ const selected=model.value
+ model.value=activeModel
+ if(busy||!ready||selected===activeModel)return
+ model.disabled=true
+ try{
+   const {installed}=await post({action:'modelInfo'})
+   if(selected==='Pack-of-Pups' && !installed && !confirm('Loyal Pack of Pups をダウンロードしますか？\nHugging Faceから約16 GBを取得し、GGUFに変換します。初回は空き容量51 GB、変換後は約32.7 GBを使います。LFM3より低速です。Apache License 2.0 が適用されます。'))return
+   if(busy||!ready)return
+   ready=false;refresh();status('モデルを準備中')
+   await post({action:'model',model:selected})
+ }catch{ready=true;status('切り替えに失敗しました')}
+ finally{refresh()}
+}
+$('#cancelModel').onclick=()=>post({action:'stop'})
 function status(text){$('#status').textContent=text}
 function refresh(){
+ model.disabled=busy||!ready
  submit.disabled=!ready
  submit.textContent=busy?'停止':'送信 ↵'
  const empty=!current.view.childElementCount
@@ -171,7 +188,10 @@ events.onerror=()=>{ready=false;refresh();status('接続が切れました。Alo
 events.onmessage=({data})=>{
  const {type,text}=JSON.parse(data)
  switch(type){
- case 'ready':ready=true;status('ローカル');break
+ case 'model':model.value=activeModel=text;break
+ case 'modelProgress':status(text);$('#cancelModel').hidden=!text.includes('%');break
+ case 'modelError':alert(text);break
+ case 'ready':$('#cancelModel').hidden=true;ready=true;status('ローカル');break
  case 'stage':status(text);break
  case 'text':reply??=add('');reply.textContent+=text;chat.scrollTop=chat.scrollHeight;break
  case 'activity':add(text,'activity');reply=null;break
