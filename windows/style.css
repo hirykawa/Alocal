@@ -22,4 +22,3 @@ footer:focus-within{border-color:#80b3a7}
 #hint[hidden]{display:none}
 @media(max-width:700px){aside{width:175px}#shortcuts button{font-size:12px}}
 .copy{background:transparent;color:#536e67;font-size:13px;padding:4px}
-#model{color:#15594e;background:#f1f5f3;border:1px solid #d2dfda;border-radius:9px;font:inherit;padding:6px 8px}

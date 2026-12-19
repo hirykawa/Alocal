@@ -6,7 +6,6 @@ import sys
 documents = [
     ('Alocal', 'Alocal', 'アプリ本体', 'MIT License'),
     ('LFM', 'LFM3-1.7B', 'ダウンロードするモデル', 'LFM Open License v1.0'),
-    ("Loyal", "Pack of Pups", "Loyal AI・追加モデル", "Apache License 2.0"),
     ('Pi', 'Pi', 'エージェント基盤', 'MIT License'),
     ('Node', 'Node.js', '実行環境', 'ライセンスと著作権表示'),
     ('ThirdParty', 'その他のソフトウェア', 'llama.cpp・依存ライブラリ', 'ライセンスと著作権表示'),

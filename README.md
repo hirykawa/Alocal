@@ -1,25 +1,10 @@
 # Alocal
 
-Apple Silicon の Mac と Windows x64 で、[Pi](https://pi.dev/) と [LiquidAI LFM3-1.7B](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF)、[Loyal Pack of Pups](https://huggingface.co/LoyalAI/Pack-of-Pups) を使う日本語のチャットアプリです。モデル取得後はオフラインで会話できます。必要に応じて、確認付きで外部ツールを呼び出せます。
+Apple Silicon の Mac と Windows x64 で、[Pi](https://pi.dev/) と [LiquidAI LFM3-1.7B](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF) を使う日本語のチャットアプリです。モデル取得後はオフラインで会話できます。必要に応じて、確認付きで外部ツールを呼び出せます。
 
 **[Mac・Windows 版をダウンロード](https://github.com/hirykawa/Alocal/releases/latest)** · [ライセンス](#ライセンス)
 
 起動中のバージョンは Mac 版のウインドウタイトルと「Alocal」メニュー、Windows 版の左上に表示します。
-
-## モデルの切り替え
-
-[日本語8課題での速度・回答比較](MODEL_COMPARISON.md)
-
-画面上部のモデル名から切り替えます。初回は LFM3-1.7B から開始し、Pack of Pups は選択時に追加します。会話とエージェントの設定は引き継がれます。切り替え後は新しいモデルだけが動作し、次回の起動時にも選択を復元します。
-
-| モデル | ダウンロード | 保存容量 | コンテキスト |
-|---|---:|---:|---:|
-| LFM3-1.7B | 1.05 GB | 1.05 GB | 65,536 |
-| Loyal Pack of Pups 35B MoE（試験対応） | 約16 GB | 約32.7 GB | 32,768 |
-
-- Pack of Pups は初回に約51 GBの空き容量が必要です。配布元の重みを分割取得し、SHA-256 で検証後、端末内で GGUF に変換します。完了すると元の分割データを削除します。中止した場合は次回、取得済みの分割データを再検証して使います。
-- 容量はディスク上の値です。推論時は必要な重みをディスクから読み込むため、SSD の速度とメモリの空きにより応答時間が大きく変わります。公式の実行環境とは量子化方式が異なります。日本語に他言語が混ざったり、同じ語を繰り返したりすることがあります。
-- アプリ終了後に削除する場合は、Mac は `~/Library/Application Support/Alocal`、Windows は `%LOCALAPPDATA%\Alocal` の `Pack-of-Pups-0fd0bfd5-Q4-v1.gguf` と同名の `.sha256`、残っていれば `.parts` フォルダと `.tmp` が対象です。
 
 ## 標準エージェント
 
@@ -48,7 +33,7 @@ Apple Silicon の Mac と Windows x64 で、[Pi](https://pi.dev/) と [LiquidAI 
 
 ## Windows 版（ベータ）
 
-Windows x64、AVX2 対応 CPU 向けです。リリースの `Alocal-0.13.0-Windows-x64.zip` を展開して `Alocal.cmd` を開きます。初回に Hugging Face から約1.05 GBのモデルをダウンロードし、SHA-256 を検証して `%LOCALAPPDATA%\Alocal` に保存します。左側の「ライセンス」から「LFM3-1.7B」を選んで利用条件を確認できます。
+Windows x64、AVX2 対応 CPU 向けです。リリースの `Alocal-0.13.1-Windows-x64.zip` を展開して `Alocal.cmd` を開きます。初回に Hugging Face から約1.05 GBのモデルをダウンロードし、SHA-256 を検証して `%LOCALAPPDATA%\Alocal` に保存します。左側の「ライセンス」から「LFM3-1.7B」を選んで利用条件を確認できます。
 
 画面は既定ブラウザで開き、推論サーバーと画面は 127.0.0.1 で起動します。接続用 URL は共有しないでください。終了するには画面左の「終了」を押します。CPU 推論、会話切替、エージェント、検索結果の抜粋による Web 検索、確認付き PowerShell（初期状態オフ）に対応します。Windows 版には Mac の内蔵ブラウザ操作、API・MCP の設定、成果物表示、ログ保存、自動更新はありません。Windows 版は未署名です。
 
@@ -62,7 +47,7 @@ v0.6.0 から、起動時と起動中の6時間ごとに GitHub Releases の最�
 
 ## Mac 版の使い方
 
-1. Apple Silicon 搭載の Mac（macOS 14 以降）で、リリースの `Alocal-0.13.0-macOS-arm64.zip` を展開します。
+1. Apple Silicon 搭載の Mac（macOS 14 以降）で、リリースの `Alocal-0.13.1-macOS-arm64.zip` を展開します。
 2. `Alocal.app` を「アプリケーション」に移して起動します。
 3. 初回はモデルの利用条件を確認して「モデルをダウンロード」を押します。Hugging Face から約1.05 GBのモデルを取得し、SHA-256 を検証します。
 4. Enter で送信、Shift + Enter で改行します。日本語の変換中は Enter で変換を確定します。⌘ + Enter と矢印ボタンでも送信できます。⌘ + N で新しい会話を始められます。左のサイドバーから以前の会話に戻ると、下書きと作業フォルダも復元されます。アプリを終了すると会話と下書きは消えます。
@@ -144,10 +129,10 @@ stdio は一覧取得・ツール実行のたびに指定プログラムを起�
 
 ## 使い方と制限
 
-- LFM3 の通常会話では推論をオン、Pack of Pups では応答時間を抑えるため推論をオフにしています。回答本文を順次表示します。モデルが必ず適切なツールを選ぶとは限りません。必要ならツール名を指定してください。
+- 推論はオンで、回答本文を順次表示します。モデルが必ず適切なツールを選ぶとは限りません。必要ならツール名を指定してください。
 - 「フォルダを選択」すると新しい会話が開き、Pi の一覧・読み取り・書き込み・編集ツールが有効になります。対象と引数を確認して操作ごとに許可または拒否してください。許可した書き込みは実ファイルを変更します。信頼できる作業用フォルダを選んでください。ターミナルと MCP の権限は上記を参照してください。
 - 小型モデルのため、指示に従わない場合やツールの使い方を誤る場合があります。フォルダの制限はアプリ側のチェックで、OS のサンドボックスではありません。テキストファイル向けです。
-- コンテキストは上のモデル別の表を参照してください。長い会話と出力のために、従来よりメモリを多く使用します。長い会話でエラーが出た場合には新しい会話を始めてください。
+- コンテキストは65,536トークンです。長い会話と出力のために、従来よりメモリを多く使用します。長い会話でエラーが出た場合には新しい会話を始めてください。
 - 会話の再開用データはメモリ上だけで管理します。実行ログを有効にすると依頼と回答の一部が残ります。アプリを終了するとローカル推論プロセスも終了します。モデルの削除は終了後に `~/Library/Application Support/Alocal/LFM3-1.7B-QAD-Q4_0.gguf` をゴミ箱に移してください。
 
 ## 実装とビルド
@@ -182,8 +167,6 @@ Mac は右上の ⓘ または「Alocal」メニューの「ライセンス」�
 - Alocal の独自コードは [MIT](LICENSE) です。Pi や Liquid AI の公式アプリではありません。
 - [Pi 1.10.0](licenses/Pi.txt) と [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c/LICENSE) は MIT です。[MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)、Node.js と各ライブラリにはそれぞれの条件が適用されます。
 - モデルは配布 ZIP に含めません。取得する [LFM3-1.7B-QAD-Q4_0.gguf](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/tree/cd0c74c575b5c416f3011b5b4c298077f26ca8c2) は [LFM Open License v1.0](licenses/LFM.txt) の対象です。商用利用には年商に基づく制限があります。年商1,000万米ドル以上の場合は商用利用前に第1条・第5条を確認し、必要に応じて Liquid AI にお問い合わせください。
-
-- [Loyal AI の Pack of Pups](https://huggingface.co/LoyalAI/Pack-of-Pups/tree/0fd0bfd5114e9bb85a1423a2908c6eac22ccdc66) とその元の Qwen4-35B-A3B は [Apache License 2.0](licenses/Loyal.txt) です。トークナイザーとテンプレートなどは GGUF ヘッダーに変換して同梱します。モデルの重みは端末内で再量子化します。[変換方法](pups/README.md)
 
 ### 配布用の更新情報
 

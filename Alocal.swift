@@ -6,7 +6,6 @@ import WebKit
 let resources = Bundle.main.resourceURL!
 let storage = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Alocal")
 let weights = storage.appendingPathComponent("LFM3-1.7B-QAD-Q4_0.gguf")
-let pupsFile=storage.appendingPathComponent("Pack-of-Pups-0fd0bfd5-Q4-v1.gguf")
 let source = URL(string:"https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/LFM3-1.7B-QAD-Q4_0.gguf")!
 let digest = "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452"
 func verify(_ url: URL) -> Bool {
@@ -66,15 +65,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
     @Published var available=[RemoteTool]()
     @Published var discoveryError=""
     @Published var approval:String?
-    @Published var modelPID:pid_t = 0
-    @Published var modelName="LFM3-1.7B"
-    @Published var switching=false
-    @Published var modelError=""
-    func selectModel(_ name:String){
-        guard phase=="ready",!busy,name != modelName else{return}
-        busy=true;switching=true;stage="モデルを準備中";status="切替中"
-        send(["action":"model","model":name])
-    }
+    var modelPID:pid_t = 0
     var process: Process?
     var input: FileHandle?
     var download: URLSessionDownloadTask?
@@ -138,9 +129,6 @@ final class Delegate:NSObject,NSApplicationDelegate {
         let bin=Bundle.main.executableURL!.deletingLastPathComponent()
         p.executableURL=bin.appendingPathComponent("node")
         p.arguments=[resources.appendingPathComponent("agent.mjs").path,bin.appendingPathComponent("llama-server").path,weights.path]
-        if UserDefaults.standard.string(forKey:"preferredModel")=="Pack-of-Pups" && FileManager.default.fileExists(atPath:pupsFile.path){
-            p.arguments?.append("--pups")
-        }
         p.currentDirectoryURL=storage
         p.environment=["PATH":"/usr/bin:/bin","HOME":NSHomeDirectory(),"LANG":"en_US.UTF-8"]
         p.standardInput=i;p.standardOutput=o;p.standardError=FileHandle.nullDevice
@@ -168,16 +156,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
                 log.add(threadID,["query":"検索語","activity":"操作","error":"エラー","notice":"通知","limit":"出力上限","fatal":"起動エラー"][type] ?? type,text)
             }
             switch event["type"] {
-            case "modelProgress":
-                stage=text
-                if phase != "ready" {status=text}
-            case "modelError":modelError=text
-            case "model":
-                modelName=text
-                UserDefaults.standard.set(text,forKey:"preferredModel")
-            case "ready":
-                switching=false;busy=false
-                modelPID=pid_t(text) ?? 0;phase="ready";status="ローカル"
+            case "ready":modelPID=pid_t(text) ?? 0;phase="ready";status="ローカル"
             case "browserPlan":
                 if let (request,_)=planning,let plan=try? JSONDecoder().decode([String:String].self,from:Data(text.utf8)),let name=plan["name"]{
                     plannedAction=BrowserIntent.planned(name,plan["value"] ?? "",request:request)
@@ -327,7 +306,7 @@ struct ComposerReturn:NSViewRepresentable {
     func updateNSView(_ view:Monitor,context:Context){view.handler=self}
 }
 enum LicensePage:String,Identifiable {
-    case app="Alocal",model="LFM",loyal="Loyal"
+    case app="Alocal",model="LFM"
     var id:String {rawValue}
 }
 
@@ -351,24 +330,6 @@ struct Content:View {
     let updates:Updates
     @ObservedObject var s:Session
     @FocusState var typing:Bool
-    @ViewState private var confirmPups=false
-    var modelPicker:some View {
-        Menu {
-            Button{ s.selectModel("LFM3-1.7B") }label:{
-                Label("LFM3-1.7B · 1.05 GB",systemImage:s.modelName=="LFM3-1.7B" ? "checkmark":"bolt")
-            }
-            Button{
-                if FileManager.default.fileExists(atPath:pupsFile.path){s.selectModel("Pack-of-Pups")}
-                else{confirmPups=true}
-            }label:{
-                Label("Loyal Pack of Pups · 35B",systemImage:s.modelName=="Pack-of-Pups" ? "checkmark":"pawprint")
-            }
-            Divider()
-            Button("Pack of Pups のライセンス"){s.licensePage = .loyal}
-        }label:{
-            Text(s.modelName=="Pack-of-Pups" ? "Pack of Pups":s.modelName).fontWeight(.medium)
-        }.menuStyle(.borderlessButton).fixedSize().disabled(s.busy).help("会話を保ったままモデルを切り替えます")
-    }
     let accent=Color(red:0.05,green:0.47,blue:0.41)
     var body:some View {
         HStack(spacing:0) {
@@ -379,7 +340,6 @@ struct Content:View {
                     Button{if !s.sidebar{s.panel=""};s.sidebar.toggle()}label:{Image(systemName:"sidebar.left")}.help("サイドバー")
                 }
                 if (!s.sidebar && s.panel.isEmpty) || s.phase != "ready" {Text("Alocal").font(.title3.bold())}
-                if s.phase=="ready"{modelPicker}
                 if !s.lines.isEmpty {Text(verbatim:s.profile.name ?? s.current.title).fontWeight(.medium).lineLimit(1).truncationMode(.tail)}
                 Spacer()
                 if s.phase=="ready",let pi=s.process {
@@ -411,15 +371,6 @@ struct Content:View {
         .onChange(of:s.threadID){_,_ in typing=true}
         .onAppear{s.start()}.onChange(of:s.phase){_,value in if value=="ready"{typing=true}}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in s.close()}
-        .alert("Loyal Pack of Pups を追加しますか？",isPresented:$confirmPups){
-            Button("キャンセル",role:.cancel){}
-            Button("ダウンロード"){s.selectModel("Pack-of-Pups")}
-        }message:{
-            Text("Hugging Face から約16 GBを取得して、このMacでGGUFに変換します。初回は空き容量51 GB、変換後は約32.7 GBを使います。数分以上かかり、LFM3より低速です。Apache License 2.0 が適用されます。")
-        }
-        .alert("モデルの切り替え",isPresented:Binding(get:{!s.modelError.isEmpty},set:{if !$0{s.modelError=""}})){
-            Button("OK"){s.modelError=""}
-        }message:{Text(s.modelError)}
         .sheet(item:$s.licensePage){page in
             VStack(spacing:0){
                 LicenseReader(page:page)
@@ -548,11 +499,9 @@ struct Content:View {
                     }
                     Spacer(minLength:2)
                     Button{s.showAgent=true}label:{
-                        Label(s.profile.name ?? (s.profile.enabled ? "自律実行":s.profile.prompt.isEmpty ? "会話の指示":"指示を設定済み"),systemImage:"slider.horizontal.3").lineLimit(1)
+                        Label(s.profile.name ?? (s.profile.enabled ? "自律実行":s.profile.prompt.isEmpty ? "LFM3-1.7B":"指示を設定済み"),systemImage:"slider.horizontal.3").lineLimit(1)
                     }.buttonStyle(.plain).foregroundStyle(s.profile.configured ? accent:Color.secondary).disabled(s.busy).help("この会話の指示を編集")
-                    if s.switching {
-                        if s.stage.contains("%"){Button("中止"){s.send(["action":"stop"])}}
-                    } else if s.busy {Button("停止"){if let job=s.browserJob{job.cancel();s.browser.page.stopLoading()}else{s.reading?.cancel();s.send(["action":"stop"])}}}
+                    if s.busy {Button("停止"){if let job=s.browserJob{job.cancel();s.browser.page.stopLoading()}else{s.reading?.cancel();s.send(["action":"stop"])}}}
                     else {Button{s.ask();typing=true}label:{Image(systemName:"arrow.up").font(.headline).frame(width:30,height:30).background(accent,in:Circle()).foregroundStyle(.white)}.buttonStyle(.plain).keyboardShortcut(.return,modifiers:.command).disabled(s.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).help("Enter で送信、Shift + Enter で改行")}
                 }
             }.padding(16).background(.background,in:RoundedRectangle(cornerRadius:20))
